@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "UnitTurn",
+    "slug": "unitturn",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#17324D",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.unitturn.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take photos and videos to document unit condition and completed work.",
+        "NSPhotoLibraryUsageDescription": "Attach photos and videos as proof of completed work.",
+        "NSMicrophoneUsageDescription": "Record audio with proof videos."
+      },
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.unitturn.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#17324D"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Take photos and videos to document unit condition and completed work.",
+          "photosPermission": "Attach photos and videos as proof of completed work."
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#17324D"
+    }
+  }
+}

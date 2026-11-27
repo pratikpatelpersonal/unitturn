@@ -1,0 +1,410 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { fmtDate, fmtTime, timeAgo } from '../format';
+import { AddProof, MediaStrip, MediaTile, useViewer } from '../media';
+import { useStore } from '../store';
+import { colors, radius } from '../theme';
+import { AuditEntry, Media, Message, Nav, Role, ROLE_LABEL, Turn } from '../types';
+import { Avatar, Body, Btn, Card, Check, Chip, Empty, Header, Label, Pill, Progress, RolePill, Screen, Segmented, Sheet } from '../ui';
+import {
+  canDoItem, canSeeAudit, currentStageKey, ISSUE_STATUS_LABEL, isComplete, lockReason, progress, PROOF_LABEL, proofOk, STAGES, stageDef,
+  stageItems, statusLabel, TYPE_LABEL, unverifiedIssues,
+} from '../workflow';
+
+type Tab = 'checklist' | 'issues' | 'proof' | 'thread' | 'audit';
+
+export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: Tab; nav: Nav }) {
+  const store = useStore();
+  const { data, markRead } = store;
+  const turn = data.turns.find((t) => t.id === id);
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'checklist');
+  const [openItem, setOpenItem] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tab === 'thread') {
+      markRead(id);
+      store.recordView(id); // audit trail: this person viewed the thread
+    }
+  }, [tab, turn?.messages.length]);
+
+  if (!turn) return null;
+  const p = progress(turn);
+  const done = isComplete(turn);
+  const issuesOpen = unverifiedIssues(turn).length;
+  const cur = currentStageKey(turn);
+
+  return (
+    <Screen>
+      <Header title={`Unit ${turn.unit}`} subtitle={`${TYPE_LABEL[turn.type]} · ${fmtDate(turn.date)}`} onBack={nav.pop} right={<Pill label={statusLabel(turn)} tone={done ? 'done' : 'navy'} />} />
+      <Body>
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.type === 'move_out' ? 'Outgoing' : 'Incoming'} · {turn.person.replace(/ \((outgoing|incoming)\)/, '')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.plan}</Text>
+          </View>
+          <Progress pct={done ? 100 : p.pct} tone={done ? 'done' : 'teal'} />
+          <Text style={{ color: colors.navy, fontSize: 13 }}>{p.done} of {p.total} tasks done{issuesOpen ? ` · ${issuesOpen} issue${issuesOpen > 1 ? 's' : ''} to close out` : ''}</Text>
+          <Stepper turn={turn} />
+        </Card>
+
+        <Segmented<Tab>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'checklist', label: 'Tasks' },
+            { value: 'issues', label: `Issues${turn.issues.length ? ` ${turn.issues.length}` : ''}` },
+            { value: 'proof', label: 'Proof' },
+            { value: 'thread', label: 'Thread' },
+            ...(store.role && canSeeAudit(store.role) ? [{ value: 'audit' as Tab, label: 'Audit' }] : []),
+          ]}
+        />
+
+        {tab === 'checklist' && (
+          <View style={{ gap: 14 }}>
+            {STAGES[turn.type].map((st, idx) => {
+              const items = stageItems(turn, st.key);
+              const sd = items.filter((i) => i.done).length;
+              const future = cur ? STAGES[turn.type].findIndex((s) => s.key === cur) < idx : false;
+              return (
+                <View key={st.key} style={{ gap: 8, opacity: future ? 0.55 : 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Label style={{ flex: 1 } as any}>{idx + 1}. {st.label}</Label>
+                    <RolePill role={st.owner} />
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>{sd}/{items.length}</Text>
+                  </View>
+                  <Card style={{ padding: 0 }}>
+                    {items.map((it, i) => {
+                      const lock = lockReason(turn, it);
+                      return (
+                        <Pressable key={it.id} onPress={() => setOpenItem(it.id)} style={({ pressed }) => ({ padding: 13, flexDirection: 'row', gap: 12, alignItems: 'center', borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 })}>
+                          <Check done={it.done} locked={!!lock} />
+                          <View style={{ flex: 1, gap: 4 }}>
+                            <Text style={{ color: it.done ? colors.muted : colors.navy, fontSize: 14, lineHeight: 19 }}>{it.text}</Text>
+                            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                              {it.owner !== st.owner ? <Pill label={ROLE_LABEL[it.owner]} tone="teal" /> : null}
+                              {it.proof !== 'none' ? <Pill label={it.done || it.media.length ? `${it.media.length} proof` : PROOF_LABEL[it.proof]} tone={it.done ? 'done' : it.media.length ? 'teal' : 'neutral'} /> : null}
+                              {it.done && it.doneBy ? <Text style={{ color: colors.faint, fontSize: 11 }}>{store.nameOf(it.doneBy).split(' ')[0]} · {timeAgo(it.doneAt!)}</Text> : null}
+                            </View>
+                          </View>
+                          <Text style={{ color: colors.faint, fontSize: 20 }}>›</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </Card>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {tab === 'issues' && (
+          <View style={{ gap: 12 }}>
+            <Btn label="+ Report an issue" onPress={() => nav.push({ name: 'newIssue', turnId: turn.id })} />
+            {turn.issues.length === 0 ? <Empty title="No issues logged" body="Anything broken, damaged or dirty gets a photo and goes here, so it’s fixed and verified before the unit moves on." /> : null}
+            {turn.issues.map((i) => (
+              <Card key={i.id} onPress={() => nav.push({ name: 'issue', turnId: turn.id, issueId: i.id })} style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <Text style={{ flex: 1, color: colors.navy, fontSize: 16 }} numberOfLines={2}>{i.title}</Text>
+                  <IssuePill status={i.status} />
+                </View>
+                <Text style={{ color: colors.muted, fontSize: 12 }}>{i.room} · {i.priority === 'urgent' ? 'URGENT · ' : ''}reported {timeAgo(i.createdAt)} by {store.nameOf(i.createdBy).split(' ')[0]}</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {i.before.slice(0, 2).map((m) => <MediaTile key={m.id} m={m} size={52} />)}
+                  {i.after.slice(0, 2).map((m) => <MediaTile key={m.id} m={m} size={52} />)}
+                </View>
+              </Card>
+            ))}
+          </View>
+        )}
+
+        {tab === 'proof' && <ProofTab turn={turn} />}
+        {tab === 'thread' && <ThreadTab turn={turn} />}
+        {tab === 'audit' && store.role && canSeeAudit(store.role) && <AuditTab turn={turn} />}
+      </Body>
+
+      <ItemSheet turn={turn} itemId={openItem} onClose={() => setOpenItem(null)} />
+    </Screen>
+  );
+}
+
+export function IssuePill({ status }: { status: keyof typeof ISSUE_STATUS_LABEL }) {
+  const tone = status === 'open' ? 'open' : status === 'in_progress' ? 'progress' : status === 'resolved' ? 'teal' : 'done';
+  return <Pill label={ISSUE_STATUS_LABEL[status]} tone={tone} />;
+}
+
+function Stepper({ turn }: { turn: Turn }) {
+  const cur = currentStageKey(turn);
+  const stages = STAGES[turn.type];
+  const curIdx = cur ? stages.findIndex((s) => s.key === cur) : stages.length;
+  return (
+    <View style={{ flexDirection: 'row', marginTop: 4 }}>
+      {stages.map((s, i) => {
+        const state = i < curIdx ? 'done' : i === curIdx ? 'cur' : 'todo';
+        return (
+          <View key={s.key} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
+              <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? 'transparent' : i <= curIdx ? colors.teal : colors.border }} />
+              <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: state === 'done' ? colors.teal : state === 'cur' ? colors.navy : colors.white, borderWidth: 1.5, borderColor: state === 'todo' ? colors.border : state === 'cur' ? colors.navy : colors.teal }}>
+                <Text style={{ color: state === 'todo' ? colors.faint : colors.white, fontSize: 11, fontWeight: '700' }}>{state === 'done' ? '✓' : i + 1}</Text>
+              </View>
+              <View style={{ flex: 1, height: 2, backgroundColor: i === stages.length - 1 ? 'transparent' : i < curIdx ? colors.teal : colors.border }} />
+            </View>
+            <Text style={{ color: state === 'cur' ? colors.navy : colors.muted, fontSize: 10, textAlign: 'center', fontWeight: state === 'cur' ? '700' : '400' }} numberOfLines={2}>{s.label}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+// ── Task detail / proof sheet ──
+function ItemSheet({ turn, itemId, onClose }: { turn: Turn; itemId: string | null; onClose: () => void }) {
+  const s = useStore();
+  const [note, setNote] = useState('');
+  const item = turn.items.find((i) => i.id === itemId);
+  useEffect(() => setNote(''), [itemId]);
+  const role = s.role as Role;
+  const sheetTitle = item?.text ?? '';
+  const lock = item ? lockReason(turn, item) : null;
+  const mine = item ? canDoItem(role, item) : false;
+  const sampleKind = item?.proof === 'video' ? 'video' : 'photo';
+
+  const complete = () => {
+    if (!item) return;
+    const err = s.completeItem(turn.id, item.id, note);
+    if (err) Alert.alert('Can’t complete yet', err);
+    else onClose();
+  };
+
+  return (
+    <Sheet visible={!!item} onClose={onClose} title={sheetTitle}>
+      {item ? (
+        <>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+            <RolePill role={item.owner} />
+            <Pill label={PROOF_LABEL[item.proof]} tone="neutral" />
+            {item.done ? <Pill label="Done" tone="done" /> : null}
+          </View>
+
+          {item.done ? (
+            <Card style={{ backgroundColor: colors.doneSoft, borderColor: colors.doneSoft }}>
+              <Text style={{ color: colors.done, fontWeight: '600' }}>Completed by {s.nameOf(item.doneBy!)}</Text>
+              <Text style={{ color: colors.done, fontSize: 12, marginTop: 2 }}>{fmtTime(item.doneAt!)}{item.doneAs && item.doneAs !== 'manager' ? ` · as ${ROLE_LABEL[item.doneAs]}` : ''}</Text>
+              {item.note ? <Text style={{ color: colors.navy, marginTop: 8 }}>“{item.note}”</Text> : null}
+            </Card>
+          ) : null}
+
+          {lock && !item.done ? (
+            <Card style={{ backgroundColor: colors.progressSoft, borderColor: colors.progressSoft }}>
+              <Text style={{ color: colors.progress, fontSize: 13 }}>🔒 {lock}.</Text>
+            </Card>
+          ) : null}
+
+          {item.proof !== 'none' || item.media.length ? (
+            <View style={{ gap: 8 }}>
+              <Label>Proof ({item.media.length})</Label>
+              <MediaStrip items={item.media} onRemove={!item.done && mine && !lock ? (mid) => s.removeItemMedia(turn.id, item.id, mid) : undefined} />
+              {!item.done && mine && !lock ? <AddProof onAdd={(m) => s.addItemMedia(turn.id, item.id, m)} sample={sampleKind === 'video' ? 'Sample video' : 'Sample photo'} sampleKind={sampleKind} /> : null}
+              {!item.done && !item.media.length ? <Text style={{ color: colors.muted, fontSize: 12 }}>{PROOF_LABEL[item.proof]} before this task can be marked complete.</Text> : null}
+            </View>
+          ) : null}
+
+          {!item.done && mine && !lock ? (
+            <>
+              <TextInput value={note} onChangeText={setNote} placeholder="Add a note (optional)" placeholderTextColor={colors.faint} multiline style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 64, color: colors.navy, textAlignVertical: 'top' }} />
+              <Btn label="Mark complete" onPress={complete} disabled={!proofOk(item)} />
+            </>
+          ) : null}
+
+          {!item.done && !mine ? <Text style={{ color: colors.muted, fontSize: 13 }}>This task belongs to {ROLE_LABEL[item.owner]}. You can follow along here and in the thread.</Text> : null}
+          {item.done && role === 'manager' ? <Btn label="Reopen task" kind="ghost" small onPress={() => { s.reopenItem(turn.id, item.id); onClose(); }} /> : null}
+        </>
+      ) : null}
+    </Sheet>
+  );
+}
+
+// ── Proof gallery + shareable report ──
+function ProofTab({ turn }: { turn: Turn }) {
+  const s = useStore();
+  const viewer = useViewer();
+  type Entry = { key: string; m: Media[]; title: string; sub: string; at: number };
+  const entries: Entry[] = [];
+  turn.items.forEach((i) => i.media.length && entries.push({ key: i.id, m: i.media, title: i.text, sub: `Task · ${i.doneBy ? 'done by ' + s.nameOf(i.doneBy) : 'in progress'}`, at: i.doneAt ?? i.media[0].at }));
+  turn.issues.forEach((i) => {
+    if (i.before.length) entries.push({ key: i.id + 'b', m: i.before, title: `${i.title}`, sub: `Issue · BEFORE · ${s.nameOf(i.createdBy)}`, at: i.before[0].at });
+    if (i.after.length) entries.push({ key: i.id + 'a', m: i.after, title: `${i.title}`, sub: `Issue · AFTER · ${s.nameOf(i.resolvedBy ?? i.after[0].by)}`, at: i.after[0].at });
+  });
+  turn.messages.forEach((m) => m.media.length && entries.push({ key: m.id, m: m.media, title: m.text || 'Shared in thread', sub: `Thread · ${s.nameOf(m.by)}`, at: m.at }));
+  entries.sort((a, b) => b.at - a.at);
+  const photos = entries.reduce((n, e) => n + e.m.filter((x) => x.kind === 'photo').length, 0);
+  const videos = entries.reduce((n, e) => n + e.m.filter((x) => x.kind === 'video').length, 0);
+
+  const share = () => {
+    const lines: string[] = [];
+    lines.push(`UNITTURN · PROOF REPORT`, `Unit ${turn.unit} · ${TYPE_LABEL[turn.type]} · ${fmtDate(turn.date)}`, `Status: ${statusLabel(turn)} · ${progress(turn).done}/${progress(turn).total} tasks`, '');
+    STAGES[turn.type].forEach((st) => {
+      lines.push(st.label.toUpperCase());
+      stageItems(turn, st.key).forEach((i) => lines.push(`  ${i.done ? '[x]' : '[ ]'} ${i.text}${i.done ? ` — ${s.nameOf(i.doneBy!)}, ${fmtTime(i.doneAt!)}, ${i.media.length} proof` : ''}`));
+      lines.push('');
+    });
+    if (turn.issues.length) {
+      lines.push('ISSUES');
+      turn.issues.forEach((i) => lines.push(`  • ${i.title} (${i.room}) — ${ISSUE_STATUS_LABEL[i.status]}; ${i.before.length} before / ${i.after.length} after${i.verifiedAt ? `; verified by ${s.nameOf(i.verifiedBy!)} ${fmtTime(i.verifiedAt)}` : ''}`));
+    }
+    Share.share({ message: lines.join("\n"), title: `Unit ${turn.unit} proof report` }).catch(() => Alert.alert("Sharing isn't available here", "On a phone this opens the share sheet."));
+  };
+
+  return (
+    <View style={{ gap: 12 }}>
+      <Card style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
+        <Count n={photos} l="Photos" />
+        <Count n={videos} l="Videos" />
+        <Count n={turn.items.filter((i) => i.done).length} l="Tasks proven" />
+      </Card>
+      <Btn label="Share proof report" kind="secondary" onPress={share} />
+      {entries.length === 0 ? <Empty title="No proof yet" body="Photos and videos attached to tasks, issues and the thread collect here with who captured them and when." /> : null}
+      {entries.map((e) => (
+        <Card key={e.key} style={{ gap: 10 }}>
+          <View>
+            <Text style={{ color: colors.navy, fontSize: 14 }} numberOfLines={2}>{e.title}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{e.sub} · {fmtTime(e.at)}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {e.m.map((m, i) => <MediaTile key={m.id} m={m} onPress={() => viewer.open(e.m, i)} />)}
+          </View>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+function Count({ n, l }: { n: number; l: string }) {
+  return (
+    <View style={{ alignItems: 'center' }}>
+      <Text style={{ color: colors.navy, fontSize: 26, fontWeight: '300' }}>{n}</Text>
+      <Text style={{ color: colors.muted, fontSize: 11 }}>{l}</Text>
+    </View>
+  );
+}
+
+// ── Thread ──
+function ThreadTab({ turn }: { turn: Turn }) {
+  const s = useStore();
+  const [text, setText] = useState('');
+  const [mentions, setMentions] = useState<Role[]>([]);
+  const [media, setMedia] = useState<import('../types').DraftMedia[]>([]);
+  const roles: Role[] = ['maintenance', 'leasing', 'manager', 'assistant'];
+  // Latest time each person opened this thread, from the audit trail.
+  const lastView: Record<string, number> = {};
+  turn.audit.forEach((a) => { if (a.kind === 'view') lastView[a.by] = Math.max(lastView[a.by] ?? 0, a.at); });
+  const seenBy = (m: Message) => Object.keys(lastView).filter((u) => u !== m.by && lastView[u] >= m.at).map((u) => s.nameOf(u).split(' ')[0]);
+
+  const send = () => {
+    s.postMessage(turn.id, text, mentions, media);
+    setText('');
+    setMentions([]);
+    setMedia([]);
+  };
+
+  return (
+    <View style={{ gap: 10 }}>
+      {turn.messages.length === 0 ? <Empty title="No messages yet" body="Use the thread to coordinate. Tag a team so it lands in their action list." /> : null}
+      {turn.messages.map((m) => {
+        if (m.system) {
+          return (
+            <View key={m.id} style={{ alignItems: 'center', paddingHorizontal: 12, paddingVertical: 2 }}>
+              <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>{m.text}</Text>
+              <Text style={{ color: colors.faint, fontSize: 10, marginTop: 1 }}>{timeAgo(m.at)}</Text>
+            </View>
+          );
+        }
+        const mine = m.by === s.me?.id;
+        return (
+          <View key={m.id} style={{ flexDirection: mine ? 'row-reverse' : 'row', gap: 8, alignItems: 'flex-end' }}>
+            <Avatar name={s.nameOf(m.by)} size={30} />
+            <View style={{ maxWidth: '78%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
+              <Text style={{ color: colors.muted, fontSize: 11 }}>{s.nameOf(m.by)} · {timeAgo(m.at)}</Text>
+              <View style={{ backgroundColor: mine ? colors.navy : colors.white, borderWidth: mine ? 0 : 1, borderColor: colors.border, borderRadius: 16, paddingHorizontal: 13, paddingVertical: 9, gap: 6 }}>
+                {m.mentions.length ? <Text style={{ color: mine ? '#9FD0D9' : colors.teal, fontSize: 12, fontWeight: '600' }}>{m.mentions.map((r) => '@' + ROLE_LABEL[r]).join(' ')}</Text> : null}
+                {m.text ? <Text style={{ color: mine ? colors.white : colors.navy, fontSize: 14, lineHeight: 19 }}>{m.text}</Text> : null}
+                {m.media.length ? <MediaStrip items={m.media} size={64} /> : null}
+              </View>
+              {seenBy(m).length ? <Text style={{ color: colors.faint, fontSize: 10 }}>Seen by {seenBy(m).join(', ')}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
+
+      <Card style={{ gap: 10, marginTop: 6 }}>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {roles.map((r) => (
+            <Chip key={r} label={'@' + ROLE_LABEL[r]} on={mentions.includes(r)} onPress={() => setMentions(mentions.includes(r) ? mentions.filter((x) => x !== r) : [...mentions, r])} />
+          ))}
+        </View>
+        <TextInput value={text} onChangeText={setText} placeholder="Message the team…" placeholderTextColor={colors.faint} multiline style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 60, color: colors.navy, textAlignVertical: 'top' }} />
+        {media.length ? <Text style={{ color: colors.teal, fontSize: 12 }}>{media.length} attachment{media.length > 1 ? 's' : ''} ready</Text> : null}
+        <AddProof onAdd={(m) => setMedia([...media, ...m])} />
+        <Btn label="Send" onPress={send} disabled={!text.trim() && media.length === 0} />
+      </Card>
+    </View>
+  );
+}
+
+// ── Audit trail (property manager + assistant property manager) ──
+function AuditTab({ turn }: { turn: Turn }) {
+  const s = useStore();
+  const [f, setF] = useState<'all' | 'view' | 'update'>('all');
+  const list = [...turn.audit].reverse().filter((a) => f === 'all' || a.kind === f);
+  const lastUpdate = [...turn.audit].reverse().find((a) => a.kind === 'update');
+  const latestView: Record<string, AuditEntry> = {};
+  turn.audit.forEach((a) => { if (a.kind === 'view') latestView[a.by] = a; });
+  const viewers = Object.values(latestView).sort((a, b) => b.at - a.at);
+
+  const share = () => {
+    const lines = [`UNIT ${turn.unit} · AUDIT TRAIL`, `${TYPE_LABEL[turn.type]} · exported ${fmtTime(Date.now())}`, ''];
+    [...turn.audit].reverse().forEach((a) => lines.push(`${fmtTime(a.at)} · ${s.nameOf(a.by)} (${ROLE_LABEL[a.as]}) · ${a.kind === 'view' ? 'VIEW' : 'UPDATE'} · ${a.action}${a.detail ? ` — ${a.detail}` : ''}`));
+    Share.share({ message: lines.join('\n'), title: `Unit ${turn.unit} audit trail` }).catch(() => Alert.alert('Sharing isn’t available here', 'On a phone this opens the share sheet.'));
+  };
+
+  return (
+    <View style={{ gap: 12 }}>
+      <Card style={{ gap: 8 }}>
+        <Label>Record</Label>
+        <Text style={{ color: colors.navy, fontSize: 14 }}>
+          {lastUpdate ? `Last updated by ${s.nameOf(lastUpdate.by)} · ${fmtTime(lastUpdate.at)}` : 'No updates yet'}
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 12 }}>{turn.audit.length} events · {turn.audit.filter((a) => a.kind === 'view').length} thread views · {turn.audit.filter((a) => a.kind === 'update').length} changes</Text>
+      </Card>
+      <Card style={{ gap: 8 }}>
+        <Label>Who has seen the thread</Label>
+        {viewers.length === 0 ? <Text style={{ color: colors.muted, fontSize: 13 }}>No one yet.</Text> : null}
+        {viewers.map((v) => (
+          <View key={v.by} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Avatar name={s.nameOf(v.by)} size={28} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.navy, fontSize: 14 }}>{s.nameOf(v.by)}</Text>
+              <Text style={{ color: colors.muted, fontSize: 11 }}>{ROLE_LABEL[v.as]}</Text>
+            </View>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{timeAgo(v.at)}</Text>
+          </View>
+        ))}
+      </Card>
+      <Segmented<'all' | 'view' | 'update'> value={f} onChange={setF} options={[{ value: 'all', label: 'All' }, { value: 'view', label: 'Views' }, { value: 'update', label: 'Changes' }]} />
+      <Card style={{ padding: 0 }}>
+        {list.map((a, i) => (
+          <View key={a.id} style={{ padding: 13, gap: 3, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Pill label={a.kind === 'view' ? 'VIEW' : 'CHANGE'} tone={a.kind === 'view' ? 'neutral' : 'teal'} />
+              <Text style={{ color: colors.navy, fontSize: 14, flex: 1 }} numberOfLines={1}>{a.action}</Text>
+            </View>
+            {a.detail ? <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={2}>{a.detail}</Text> : null}
+            <Text style={{ color: colors.faint, fontSize: 11 }}>{s.nameOf(a.by)} · {ROLE_LABEL[a.as]} · {fmtTime(a.at)}</Text>
+          </View>
+        ))}
+        {list.length === 0 ? <Text style={{ padding: 14, color: colors.muted }}>Nothing recorded.</Text> : null}
+      </Card>
+      <Btn label="Share audit trail" kind="secondary" onPress={share} />
+    </View>
+  );
+}
