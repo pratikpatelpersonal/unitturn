@@ -17,7 +17,7 @@ Type-check: npx tsc --noEmit
 - src/ui.tsx: shared components (Dropdown, DatePickerSheet, Sheet, Segmented...)
 - src/Tour.tsx: guided walkthrough for the demo account
 - src/Intro.tsx: opening animation (chaos → one checklist → wordmark), skippable, plays on every launch
-- Demo build opens straight into Ariff McLaren (u_demo, Property Manager) with no login (store.tsx boot)
+- Login page is kept for illustration; demo card at the bottom signs in as Ariff McLaren (u_demo, Property Manager) in one tap
 
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.

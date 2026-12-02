@@ -10,7 +10,7 @@ import {
 } from './workflow';
 
 const DATA_KEY = 'unitturn.data.v4';
-const SESSION_KEY = 'unitturn.session.v4';
+const SESSION_KEY = 'unitturn.session.v5';
 
 type Result = string | null; // null = success, string = error message
 
@@ -81,8 +81,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const sid = await AsyncStorage.getItem(SESSION_KEY);
         if (sid && loaded.users.some((u) => u.id === sid && u.active && u.hash)) setMeId(sid);
-        // Demo build: no login required. Open straight into the demo account (Ariff McLaren).
-        else if (loaded.users.some((u) => u.id === 'u_demo' && u.active)) setMeId('u_demo');
       } catch {}
       setReady(true);
     })();
