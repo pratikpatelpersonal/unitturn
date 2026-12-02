@@ -24,7 +24,10 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#17324D"
-      }
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -45,6 +48,12 @@
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#17324D"
+    },
+    "owner": "unitturn",
+    "extra": {
+      "eas": {
+        "projectId": "8561b66a-3d21-4126-9933-92e893388ef6"
+      }
     }
   }
 }
