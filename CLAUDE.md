@@ -35,16 +35,17 @@ Remove "Move-in welcome" stage (internal app, no resident messaging) and replace
 - Verified end-to-end: Ariff signs in, units load, messages save, audit appends, photo uploads to private storage and displays.
 
 ## Production gaps
- Push notifications not built yet. Not tested on a physical phone (native camera/video).
+Push notifications not built yet. Not tested on a physical phone (native camera/video).
 
 ## Hosting
-- Phone apps only (iOS + Android via EAS). No website: do NOT deploy to the Netlify "Rygim" team or any Rygmi account. The old unitturn site there is to be deleted by the owner.
+- Phone apps only (iOS + Android via EAS). Do NOT deploy to the Netlify "Rygim" team or any Rygmi account; the old unitturn site there is to be deleted by the owner.
+- Store info pages (landing, privacy, support) live in site/ and are hosted on EAS Hosting under the `unitturn` Expo account: https://unitturn.expo.app (`eas deploy --export-dir site --alias unitturn --prod`). Support email: pkp2786@gmail.com.
 - Never use Rygmi accounts (Netlify Rygim team, rygmi.com, Rygmi Microsoft 365) for UnitTurn.
 
 ## iOS / TestFlight
 - Bundle ID: com.unitturn.app (own app, separate from the owner's other apps on the same personal Apple Developer account).
 - Builds run in the cloud with EAS (eas.json: development / preview / production profiles, EXPO_PUBLIC_APP_ENV set per profile). No Mac needed.
-- Ship to TestFlight: `npx eas-cli build -p ios --profile production --auto-submit` (needs EXPO_TOKEN and an App Store Connect API key stored on expo.dev).
+- Ship to TestFlight: `npx eas-cli build -p ios --profile production --auto-submit` (needs EXPO_TOKEN and the App Store Connect API key via EXPO_ASC_API_KEY_PATH / EXPO_ASC_KEY_ID / EXPO_ASC_ISSUER_ID).
 - Icons: assets/icon.png, adaptive-icon.png, splash-icon.png, favicon.png.
 
 ## Builds & stores (Expo account `unitturn`, robot `unitturn-builds`)
@@ -53,4 +54,4 @@ Remove "Move-in welcome" stage (internal app, no resident messaging) and replace
 - Android: preview APK built; Play Console account not set up yet.
 
 ## Working from anywhere
-- Source of truth is the GitHub repo; Netlify deploys the web build from it. Nothing depends on a local computer.
+- Source of truth: GitHub repo pratikpatelpersonal/unitturn (private). Builds run on EAS; nothing depends on a local computer.
