@@ -47,5 +47,10 @@ Remove "Move-in welcome" stage (internal app, no resident messaging) and replace
 - Ship to TestFlight: `npx eas-cli build -p ios --profile production --auto-submit` (needs EXPO_TOKEN and an App Store Connect API key stored on expo.dev).
 - Icons: assets/icon.png, adaptive-icon.png, splash-icon.png, favicon.png.
 
+## Builds & stores (Expo account `unitturn`, robot `unitturn-builds`)
+- iOS: bundle com.unitturn.app, App Store Connect app "UnitTurn: Move-In & Move-Out" (ascAppId 6841929611, team 3SMLNXBHLC). Build 1.0.0 (2) uploaded to TestFlight.
+- Submit: `eas submit -p ios --latest` with EXPO_ASC_API_KEY_PATH pointing at the .p8 (never commit the key).
+- Android: preview APK built; Play Console account not set up yet.
+
 ## Working from anywhere
 - Source of truth is the GitHub repo; Netlify deploys the web build from it. Nothing depends on a local computer.

@@ -1,9 +1,37 @@
 {
-  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
-  "build": {
-    "development": { "developmentClient": false, "distribution": "internal", "env": { "EXPO_PUBLIC_APP_ENV": "development" } },
-    "preview": { "distribution": "internal", "env": { "EXPO_PUBLIC_APP_ENV": "staging" } },
-    "production": { "autoIncrement": true, "env": { "EXPO_PUBLIC_APP_ENV": "production" } }
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
   },
-  "submit": { "production": { "ios": {} } }
+  "build": {
+    "development": {
+      "developmentClient": false,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "development"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "staging"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "production"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6841929611",
+        "appleTeamId": "3SMLNXBHLC",
+        "ascApiKeyId": "XR8HJLC9L4",
+        "ascApiKeyIssuerId": "73c2be53-20b8-4ce3-8609-22e5f88bdb10"
+      }
+    }
+  }
 }
