@@ -61,16 +61,25 @@ export async function signIn(email: string, password: string): Promise<string | 
   return error.message;
 }
 
-export async function signUp(u: { name: string; email: string; password: string; role: Role; teamCode: string }): Promise<string | null> {
-  const { data, error } = await sb!.auth.signUp({
-    email: u.email.trim().toLowerCase(),
-    password: u.password,
-    options: { data: { name: u.name.trim(), role: u.role, team_code: u.teamCode.trim().toUpperCase() } },
-  });
-  if (error) return /registered/i.test(error.message) ? 'That email already has a profile. Sign in instead.' : error.message;
-  if (data.session) await sb!.auth.signOut(); // wait for approval before using the app
-  return null;
+/** Call one of UnitTurn's server functions; returns its JSON, or { error } with a readable message. */
+async function callFn(name: string, body: Record<string, unknown>): Promise<any> {
+  const { data, error } = await sb!.functions.invoke(name, { body });
+  if (!error) return data;
+  try { const j = await (error as any).context?.json(); if (j?.error) return { error: j.error }; } catch {}
+  return { error: error.message || 'Could not reach the server. Check your connection.' };
 }
+
+/** Create a profile: start a new team (become its manager) or join one with its code (needs approval). */
+export async function signUp(u: { name: string; email: string; password: string; role: Role; teamCode?: string; newTeam?: string }): Promise<{ error?: string; approved?: boolean }> {
+  const r = await callFn('sign-up', u);
+  return r?.error ? { error: r.error } : { approved: !!r?.approved };
+}
+
+/** Manager-only: add a teammate with a temporary password, or set someone's password. */
+export const teamAdmin = async (body: Record<string, unknown>): Promise<string | null> => {
+  const r = await callFn('team-admin', body);
+  return r?.error ?? null;
+};
 
 export const signOut = () => sb?.auth.signOut();
 export const sendReset = (email: string) =>

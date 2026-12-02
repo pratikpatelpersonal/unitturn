@@ -7,13 +7,15 @@ import { Role, ROLES, ROLE_BLURB, ROLE_LABEL } from '../types';
 import { Btn, Field, Label, Wordmark } from '../ui';
 
 export function LoginScreen() {
-  const { login, signUp, remote, sendPasswordReset } = useStore();
+  const { login, signUp, remote } = useStore();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role | null>(null);
   const [email, setEmail] = useState('');
   const [teamCode, setTeamCode] = useState('');
+  const [joinMode, setJoinMode] = useState<'new' | 'join'>('new');
+  const [teamName, setTeamName] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
@@ -29,14 +31,18 @@ export function LoginScreen() {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const err = mode === 'signup' && role ? await signUp({ name, email: e, password: p, role, teamCode }) : await login(e, p);
+    const starting = remote && joinMode === 'new';
+    const err = mode === 'signup'
+      ? await signUp({ name, email: e, password: p, role: starting ? 'manager' : (role ?? 'maintenance'), teamCode: starting ? undefined : teamCode, newTeam: starting ? teamName : undefined })
+      : await login(e, p);
     setBusy(false);
-    if (err) return setError(err);
-    if (mode === 'signup' && remote) {
+    if (err === 'PENDING') {
       setMode('signin');
       setPassword('');
-      setNotice('Profile created. Confirm your email, then your property manager approves you. You can sign in after that.');
+      setNotice('Profile created. Your property manager needs to approve it; then sign in here.');
+      return;
     }
+    if (err) setError(err);
   };
 
   const signup = mode === 'signup';
@@ -53,13 +59,28 @@ export function LoginScreen() {
         </View>
 
         <View style={{ flex: 1, backgroundColor: colors.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 24, gap: 18, paddingBottom: insets.bottom + 24 }}>
-          <Text style={{ color: colors.navy, fontSize: 24, fontWeight: '300' }}>{signup ? 'Create your profile' : 'Sign in'}</Text>
+          <Text style={{ color: colors.navy, fontSize: 24, fontWeight: '300' }}>{signup ? (remote && joinMode === 'new' ? 'Start your team' : 'Create your profile') : 'Sign in'}</Text>
 
           {notice ? <Text style={{ color: colors.done, fontSize: 13, lineHeight: 18 }}>{notice}</Text> : null}
           {signup ? <Field label="Full name" value={name} onChangeText={setName} placeholder="Jordan Lee" autoCapitalize="words" /> : null}
-          {signup && remote ? <Field label="Team code" value={teamCode} onChangeText={setTeamCode} placeholder="From your property manager" autoCapitalize="characters" autoCorrect={false} /> : null}
+          {signup && remote ? (
+            <View style={{ flexDirection: 'row', backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 3 }}>
+              {(['new', 'join'] as const).map((k) => (
+                <Pressable key={k} onPress={() => setJoinMode(k)} style={{ flex: 1, paddingVertical: 9, borderRadius: radius.sm, backgroundColor: joinMode === k ? colors.navy : 'transparent', alignItems: 'center' }}>
+                  <Text style={{ color: joinMode === k ? colors.white : colors.navy, fontSize: 13, fontWeight: '600' }}>{k === 'new' ? 'Start a new team' : 'Join my team'}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {signup && remote && joinMode === 'new' ? (
+            <>
+              <Field label="Property or company name" value={teamName} onChangeText={setTeamName} placeholder="Oak Ridge Apartments" autoCapitalize="words" />
+              <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: -8 }}>You'll be the Property Manager. Add your crew from More → Team & logins, or share your team code.</Text>
+            </>
+          ) : null}
+          {signup && remote && joinMode === 'join' ? <Field label="Team code" value={teamCode} onChangeText={setTeamCode} placeholder="From your property manager" autoCapitalize="characters" autoCorrect={false} /> : null}
 
-          {signup ? (
+          {signup && !(remote && joinMode === 'new') ? (
             <View style={{ gap: 8 }}>
               <Label>Your role</Label>
               {ROLES.map((r) => {
@@ -111,9 +132,9 @@ export function LoginScreen() {
           </View>
 
           <Btn
-            label={busy ? 'One moment…' : signup ? 'Create profile' : 'Sign in'}
+            label={busy ? 'One moment…' : signup ? (remote && joinMode === 'new' ? 'Create team and start' : 'Create profile') : 'Sign in'}
             onPress={() => submit()}
-            disabled={busy || !email || !password || (signup && (!name.trim() || !role || (remote && !teamCode.trim())))}
+            disabled={busy || !email || !password || (signup && (!name.trim() || (remote && joinMode === 'new' ? !teamName.trim() : !role || (remote && !teamCode.trim()))))}
           />
 
           <Pressable onPress={() => switchMode(signup ? 'signin' : 'signup')} style={{ alignItems: 'center', padding: 4 }}>
@@ -123,20 +144,8 @@ export function LoginScreen() {
           </Pressable>
 
 
-          {!signup && remote ? (
-            <Pressable
-              onPress={async () => {
-                const e = await sendPasswordReset(email);
-                if (e) setError(e);
-                else setNotice('If that email has a profile, a reset link is on its way.');
-              }}
-              style={{ alignItems: 'center', padding: 4 }}
-            >
-              <Text style={{ color: colors.muted, fontSize: 13 }}>Forgot your password?</Text>
-            </Pressable>
-          ) : null}
           <Text style={{ color: colors.faint, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-            {remote ? 'For property teams. Your manager approves new profiles.' : 'Internal use only. Forgot your password? Ask your property manager.'}
+            Forgot your password? Ask your property manager to set a new one.
           </Text>
         </View>
       </ScrollView>

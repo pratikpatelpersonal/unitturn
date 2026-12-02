@@ -19,7 +19,7 @@ Type-check: npx tsc --noEmit
 - src/ui.tsx: shared components (Dropdown, DatePickerSheet, Sheet, Segmented...)
 - src/Tour.tsx: guided walkthrough for the demo account
 - src/Intro.tsx: opening animation (chaos → one checklist → wordmark), skippable, plays on every launch
-- Login page has no demo shortcut. Sign-up needs a team code; a manager approves new profiles (backend mode).
+- Login page has no demo shortcut. Self-serve sign-up: "Start a new team" (becomes its Property Manager) or "Join my team" with a team code (manager approves). Managers add members with temporary passwords and set passwords (no email resets).
 
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.
@@ -30,16 +30,16 @@ Type-check: npx tsc --noEmit
 Remove "Move-in welcome" stage (internal app, no resident messaging) and replace "Leasing walkthrough" with just the pre-move-in check. Open: does 72-hour follow-up stay? does move-out key-return stay with Assistant PM?
 
 ## Backend (live)
-- Supabase org `UnitTurn`, project `unitturn` (ref dzxmdlcnwsbzzmolwhzt, us-east-1). Migrations 0001, 0002 applied. Demo team "Demo Property" loaded (team code in the Team screen).
+- Supabase org `UnitTurn`, project `unitturn` (ref dzxmdlcnwsbzzmolwhzt, us-east-1). Migrations 0001–0003 applied. Edge functions: `sign-up` (public; creates confirmed accounts, no email) and `team-admin` (manager-only: create_member, set_password); source in supabase/functions/. Demo team "Demo Property" loaded (team code in the Team screen).
 - .env holds the public URL + publishable key (safe to commit). Never commit the demo password.
 - Verified end-to-end: Ariff signs in, units load, messages save, audit appends, photo uploads to private storage and displays.
 
 ## Production gaps
  Push notifications not built yet. Not tested on a physical phone (native camera/video).
 
-## Hosting (kept separate from other apps)
-- Netlify project `unitturn` in the Rygim team. Config: netlify.toml (build: expo web export → dist).
-- Its own env vars live on that project only; nothing shared with rygmi.com or other sites.
+## Hosting
+- Phone apps only (iOS + Android via EAS). No website: do NOT deploy to the Netlify "Rygim" team or any Rygmi account. The old unitturn site there is to be deleted by the owner.
+- Never use Rygmi accounts (Netlify Rygim team, rygmi.com, Rygmi Microsoft 365) for UnitTurn.
 
 ## iOS / TestFlight
 - Bundle ID: com.unitturn.app (own app, separate from the owner's other apps on the same personal Apple Developer account).

@@ -47,7 +47,7 @@ interface Store {
   postMessage: (turnId: string, text: string, mentions: Role[], media: DraftMedia[]) => void;
   recordView: (turnId: string) => void;
   markRead: (turnId: string) => void;
-  signUp: (u: { name: string; email: string; role: Role; password: string; teamCode?: string }) => Promise<Result>;
+  signUp: (u: { name: string; email: string; role: Role; password: string; teamCode?: string; newTeam?: string }) => Promise<Result>;
   unread: (turnId: string) => number;
   /** true when connected to the shared backend (real accounts, shared data). */
   remote: boolean;
@@ -311,13 +311,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async signUp(u) {
       if (!u.name.trim()) return 'Enter your name.';
       if (!validEmail(u.email)) return 'Enter a valid email address.';
-      if (!ROLES.includes(u.role)) return 'Choose your role.';
+      if (!u.newTeam && !ROLES.includes(u.role)) return 'Choose your role.';
       if (!remoteEnabled && dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has a profile. Sign in instead.';
       const pwErr = validatePassword(u.password);
       if (pwErr) return pwErr;
       if (remoteEnabled) {
-        if (!u.teamCode?.trim()) return 'Enter the team code from your property manager.';
-        return api.signUp({ name: u.name, email: u.email, password: u.password, role: u.role, teamCode: u.teamCode });
+        if (!u.newTeam?.trim() && !u.teamCode?.trim()) return 'Enter the team code from your property manager.';
+        const r = await api.signUp({ name: u.name, email: u.email, password: u.password, role: u.role, teamCode: u.teamCode, newTeam: u.newTeam });
+        if (r.error) return r.error;
+        if (!r.approved) return 'PENDING'; // joined a team: wait for the manager to approve
+        const e = await api.signIn(u.email, u.password);
+        if (e) return e;
+        return loadRemote();
       }
       const salt = newSalt();
       const hash = await hashPassword(u.password, salt);
@@ -333,7 +338,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async addUser(u) {
       if (role !== 'manager') return 'Only the property manager can add team members.';
-      if (remoteEnabled) return `Share team code ${dataRef.current.team?.joinCode ?? ''} instead: new members create their own profile with it, then you approve them.`;
+      if (remoteEnabled) {
+        if (!validEmail(u.email)) return 'Enter a valid email address.';
+        const pwErr = validatePassword(u.password);
+        if (pwErr) return pwErr;
+        const e = await api.teamAdmin({ action: 'create_member', ...u });
+        if (e) return e;
+        try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (err) { fail(err); }
+        return null;
+      }
       if (!u.name.trim()) return 'Enter a name.';
       if (!validEmail(u.email)) return 'Enter a valid email address.';
       if (dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has an account.';
@@ -364,10 +377,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async setUserPassword(id, password) {
       if (remoteEnabled) {
-        const u = dataRef.current.users.find((x) => x.id === id);
-        if (!u) return 'Person not found.';
-        const { error } = await api.sendReset(u.email);
-        return error ? error.message : null;
+        const pwErr = validatePassword(password);
+        if (pwErr) return pwErr;
+        return api.teamAdmin({ action: 'set_password', user_id: id, password });
       }
       const pwErr = validatePassword(password);
       if (pwErr) return pwErr;
