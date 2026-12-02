@@ -19,9 +19,9 @@ Also works in a browser: `npx expo start --web`.
 
 | Email | Password | Role |
 |---|---|---|
-| `demo@unitturn.test` | `UnitTurn2026!` | Property Manager |
+| `beatriz.patel@unitturn.test` | `UnitTurn2026!` | Property Manager |
 
-The login screen has a **Use demo account** button. The demo account is a manager, so it can open **More → Preview the app as** and switch between Assistant PM, Maintenance Crew and Leasing to see exactly what each role sees and can do.
+The login screen has a **Sign in as Beatriz** button (demo user Beatriz Patel). The demo account is a manager, so it can open **More → Preview the app as** and switch between Assistant PM, Maintenance Crew and Leasing to see exactly what each role sees and can do.
 
 Other seeded team members (Marcus, Tom, Sofia, Jess) show as **Invite pending**. As the manager, open **More → Team & logins**, tap a person and set a password to activate their login, or **Add team member** to create new ones.
 

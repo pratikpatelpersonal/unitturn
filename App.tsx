@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, Pressable, Text, View } from 'react-native';
 import { TourCard } from './src/Tour';
+import { Intro } from './src/Intro';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ViewerProvider } from './src/media';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -32,6 +33,7 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('home');
   const [stack, setStack] = useState<Route[]>([]);
   const [tour, setTour] = useState<number | null>(null);
+  const [intro, setIntro] = useState(true);
   const tourOffered = React.useRef(false);
 
   const pop = useCallback(() => setStack((s) => s.slice(0, -1)), []);
@@ -65,6 +67,7 @@ function Shell() {
       </View>
     );
   }
+  if (intro) return <Intro onDone={() => setIntro(false)} />;
   if (!store.me) return <LoginScreen />;
 
   const top = stack[stack.length - 1];

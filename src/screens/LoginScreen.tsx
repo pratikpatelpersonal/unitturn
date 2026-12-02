@@ -115,14 +115,14 @@ export function LoginScreen() {
 
           {!signup ? (
             <View style={{ backgroundColor: colors.tealSoft, borderRadius: radius.md, padding: 14, gap: 8 }}>
-              <Text style={{ color: colors.teal, fontWeight: '700', fontSize: 11, letterSpacing: 1.5 }}>DEMO ACCOUNT</Text>
+              <Text style={{ color: colors.teal, fontWeight: '700', fontSize: 11, letterSpacing: 1.5 }}>DEMO · BEATRIZ PATEL</Text>
               <Text style={{ color: colors.navy, fontSize: 13 }}>Property Manager · sees everything and can preview each role.</Text>
               <View style={{ backgroundColor: colors.white, borderRadius: 8, padding: 10, gap: 2 }}>
                 <Text style={{ color: colors.navy, fontSize: 13 }}>{DEMO_EMAIL}</Text>
                 <Text style={{ color: colors.navy, fontSize: 13 }}>{DEMO_PASSWORD}</Text>
               </View>
               <Btn
-                label="Use demo account"
+                label="Sign in as Beatriz"
                 kind="secondary"
                 small
                 onPress={() => {
