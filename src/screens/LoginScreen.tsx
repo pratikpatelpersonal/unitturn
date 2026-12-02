@@ -1,19 +1,20 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../auth';
 import { useStore } from '../store';
 import { colors, radius } from '../theme';
 import { Role, ROLES, ROLE_BLURB, ROLE_LABEL } from '../types';
 import { Btn, Field, Label, Wordmark } from '../ui';
 
 export function LoginScreen() {
-  const { login, signUp } = useStore();
+  const { login, signUp, remote, sendPasswordReset } = useStore();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role | null>(null);
   const [email, setEmail] = useState('');
+  const [teamCode, setTeamCode] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,9 +28,15 @@ export function LoginScreen() {
   const submit = async (e = email, p = password) => {
     setBusy(true);
     setError(null);
-    const err = mode === 'signup' && role ? await signUp({ name, email: e, password: p, role }) : await login(e, p);
+    setNotice(null);
+    const err = mode === 'signup' && role ? await signUp({ name, email: e, password: p, role, teamCode }) : await login(e, p);
     setBusy(false);
-    if (err) setError(err);
+    if (err) return setError(err);
+    if (mode === 'signup' && remote) {
+      setMode('signin');
+      setPassword('');
+      setNotice('Profile created. Confirm your email, then your property manager approves you. You can sign in after that.');
+    }
   };
 
   const signup = mode === 'signup';
@@ -48,7 +55,9 @@ export function LoginScreen() {
         <View style={{ flex: 1, backgroundColor: colors.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 24, gap: 18, paddingBottom: insets.bottom + 24 }}>
           <Text style={{ color: colors.navy, fontSize: 24, fontWeight: '300' }}>{signup ? 'Create your profile' : 'Sign in'}</Text>
 
+          {notice ? <Text style={{ color: colors.done, fontSize: 13, lineHeight: 18 }}>{notice}</Text> : null}
           {signup ? <Field label="Full name" value={name} onChangeText={setName} placeholder="Jordan Lee" autoCapitalize="words" /> : null}
+          {signup && remote ? <Field label="Team code" value={teamCode} onChangeText={setTeamCode} placeholder="From your property manager" autoCapitalize="characters" autoCorrect={false} /> : null}
 
           {signup ? (
             <View style={{ gap: 8 }}>
@@ -104,7 +113,7 @@ export function LoginScreen() {
           <Btn
             label={busy ? 'One moment…' : signup ? 'Create profile' : 'Sign in'}
             onPress={() => submit()}
-            disabled={busy || !email || !password || (signup && (!name.trim() || !role))}
+            disabled={busy || !email || !password || (signup && (!name.trim() || !role || (remote && !teamCode.trim())))}
           />
 
           <Pressable onPress={() => switchMode(signup ? 'signin' : 'signup')} style={{ alignItems: 'center', padding: 4 }}>
@@ -113,29 +122,21 @@ export function LoginScreen() {
             </Text>
           </Pressable>
 
-          {!signup ? (
-            <View style={{ backgroundColor: colors.tealSoft, borderRadius: radius.md, padding: 14, gap: 8 }}>
-              <Text style={{ color: colors.teal, fontWeight: '700', fontSize: 11, letterSpacing: 1.5 }}>DEMO · ARIFF MCLAREN</Text>
-              <Text style={{ color: colors.navy, fontSize: 13 }}>Property Manager · sees everything and can preview each role.</Text>
-              <View style={{ backgroundColor: colors.white, borderRadius: 8, padding: 10, gap: 2 }}>
-                <Text style={{ color: colors.navy, fontSize: 13 }}>{DEMO_EMAIL}</Text>
-                <Text style={{ color: colors.navy, fontSize: 13 }}>{DEMO_PASSWORD}</Text>
-              </View>
-              <Btn
-                label="Sign in as Ariff"
-                kind="secondary"
-                small
-                onPress={() => {
-                  setEmail(DEMO_EMAIL);
-                  setPassword(DEMO_PASSWORD);
-                  submit(DEMO_EMAIL, DEMO_PASSWORD);
-                }}
-              />
-            </View>
-          ) : null}
 
+          {!signup && remote ? (
+            <Pressable
+              onPress={async () => {
+                const e = await sendPasswordReset(email);
+                if (e) setError(e);
+                else setNotice('If that email has a profile, a reset link is on its way.');
+              }}
+              style={{ alignItems: 'center', padding: 4 }}
+            >
+              <Text style={{ color: colors.muted, fontSize: 13 }}>Forgot your password?</Text>
+            </Pressable>
+          ) : null}
           <Text style={{ color: colors.faint, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-            Internal use only. Forgot your password? Ask your property manager.
+            {remote ? 'For property teams. Your manager approves new profiles.' : 'Internal use only. Forgot your password? Ask your property manager.'}
           </Text>
         </View>
       </ScrollView>

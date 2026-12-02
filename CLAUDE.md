@@ -11,13 +11,15 @@ Type-check: npx tsc --noEmit
 ## Layout
 - src/types.ts: Role (maintenance, leasing, manager, assistant), Turn, Item, Issue, Message, AuditEntry
 - src/workflow.ts: STAGES, TEMPLATES, permission helpers, lock rules (source of truth for the workflow)
-- src/store.tsx: state, auth, audit stamping, AsyncStorage persistence (device-local, demo-grade)
-- src/seed.ts: demo data. Demo login: ariff.mclaren@unitturn.test / UnitTurn2026! (Property Manager)
+- src/store.tsx: state, auth, audit stamping. Two modes: backend (Supabase, when EXPO_PUBLIC_SUPABASE_* are set) or local demo (AsyncStorage, device-only)
+- src/backend.ts: Supabase client, load/save, optimistic-concurrency turn updates, append-only audit, private proof storage, live updates
+- supabase/migrations/0001_init.sql: schema + row-level security. supabase/SETUP.md: how to provision. scripts/make-demo-sql.ts: demo data loader (`npm run demo-sql`)
+- src/seed.ts: demo data (Ariff McLaren, Property Manager, plus 4 teammates and 5 units). Demo credentials are NOT shown in the app; never print them in UI, README or commits.
 - src/screens/: Home (Simple/Detailed toggle), Turns, NewTurn (bed/bath dropdowns, date picker), Turn (Tasks/Issues/Proof/Thread/Audit), Inbox, More, Team, Login
 - src/ui.tsx: shared components (Dropdown, DatePickerSheet, Sheet, Segmented...)
 - src/Tour.tsx: guided walkthrough for the demo account
 - src/Intro.tsx: opening animation (chaos → one checklist → wordmark), skippable, plays on every launch
-- Login page is kept for illustration; demo card at the bottom signs in as Ariff McLaren (u_demo, Property Manager) in one tap
+- Login page has no demo shortcut. Sign-up needs a team code; a manager approves new profiles (backend mode).
 
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.
@@ -28,7 +30,7 @@ Type-check: npx tsc --noEmit
 Remove "Move-in welcome" stage (internal app, no resident messaging) and replace "Leasing walkthrough" with just the pre-move-in check. Open: does 72-hour follow-up stay? does move-out key-return stay with Assistant PM?
 
 ## Production gaps
-Needs a backend (Supabase/Firebase) for shared data, tamper-resistant audit, media storage, push, and approval for manager/assistant sign-ups. Not tested on a physical phone (native camera/video).
+Backend code is written and tested locally (see supabase/SETUP.md); the Supabase project itself still has to be created in a separate `UnitTurn` org. Push notifications not built yet. Not tested on a physical phone (native camera/video).
 
 ## Hosting (kept separate from other apps)
 - Netlify project `unitturn` in the Rygim team. Config: netlify.toml (build: expo web export → dist).

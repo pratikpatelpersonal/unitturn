@@ -2,6 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { hashPassword, newSalt, validatePassword, validEmail } from './auth';
 import { buildSeed } from './seed';
+import * as api from './backend';
+import { remoteEnabled } from './backend';
+import { Platform } from 'react-native';
 import {
   AppData, AuditEntry, DraftMedia, Issue, IssueStatus, Media, Message, Priority, Role, ROLES, ROLE_LABEL, Turn, TurnType, User,
 } from './types';
@@ -44,8 +47,19 @@ interface Store {
   postMessage: (turnId: string, text: string, mentions: Role[], media: DraftMedia[]) => void;
   recordView: (turnId: string) => void;
   markRead: (turnId: string) => void;
-  signUp: (u: { name: string; email: string; role: Role; password: string }) => Promise<Result>;
+  signUp: (u: { name: string; email: string; role: Role; password: string; teamCode?: string }) => Promise<Result>;
   unread: (turnId: string) => number;
+  /** true when connected to the shared backend (real accounts, shared data). */
+  remote: boolean;
+  /** last save/sync problem, shown as a banner; null when all is well */
+  syncError: string | null;
+  clearSyncError: () => void;
+  /** opened from a password-reset email: the person must choose a new password */
+  recovery: boolean;
+  finishRecovery: (password: string) => Promise<Result>;
+  sendPasswordReset: (email: string) => Promise<Result>;
+  approveUser: (id: string, approve: boolean) => void;
+  refresh: () => Promise<void>;
 }
 
 const empty: AppData = { users: [], turns: [], reads: {}, viewAs: null, version: 1 };
@@ -54,6 +68,17 @@ export const useStore = () => useContext(Ctx);
 
 function stampMedia(drafts: DraftMedia[], by: string): Media[] {
   return drafts.map((d) => ({ ...d, id: uid(), by, at: Date.now() }));
+}
+
+/** Swap a local photo/video path for its uploaded copy wherever it appears in a turn. */
+function replaceMediaUri(t: Turn, id: string, uri: string): Turn {
+  const swap = (ms: Media[]) => ms.map((m) => (m.id === id ? { ...m, uri } : m));
+  return {
+    ...t,
+    items: t.items.map((i) => ({ ...i, media: swap(i.media) })),
+    issues: t.issues.map((x) => ({ ...x, before: swap(x.before), after: swap(x.after) })),
+    messages: t.messages.map((m) => ({ ...m, media: swap(m.media) })),
+  };
 }
 
 function sys(text: string, mentions: Role[] = []): Message {
@@ -67,10 +92,58 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const dataRef = useRef(data);
   dataRef.current = data;
   const attempts = useRef({ n: 0, until: 0 });
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const saveQueue = useRef(new Map<string, Promise<void>>());
+  const [recovery, setRecovery] = useState(false);
+  const fail = (e: unknown) => setSyncError(e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : 'Could not save. Check your connection.');
+
+  /** Load everything for the signed-in member's team (backend mode). */
+  const loadRemote = useCallback(async (): Promise<Result> => {
+    const prof = await api.currentProfile();
+    if (!prof) return 'Could not load your profile.';
+    if (!prof.approved) { await api.signOut(); return 'Your profile is waiting for your property manager to approve it.'; }
+    if (!prof.active) { await api.signOut(); return 'This account has been deactivated. Contact your property manager.'; }
+    const t = await api.loadTeam();
+    if (!t.team) { await api.signOut(); return 'Your account is not linked to a team yet. Ask your property manager for the team code.'; }
+    setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team, viewAs: null }));
+    setMeId(prof.id);
+    return null;
+  }, []);
+
+  // Live updates from teammates (backend mode).
+  const teamId = data.team?.id;
+  useEffect(() => {
+    if (!remoteEnabled || !teamId || !meId) return;
+    const pending = new Map<string, ReturnType<typeof setTimeout>>();
+    const reloadTurn = (id: string) => {
+      clearTimeout(pending.get(id));
+      pending.set(id, setTimeout(async () => {
+        try {
+          const t = await api.loadTurn(id);
+          setData((d) => {
+            if (!t) return { ...d, turns: d.turns.filter((x) => x.id !== id) };
+            const has = d.turns.some((x) => x.id === id);
+            return { ...d, turns: has ? d.turns.map((x) => (x.id === id ? t : x)) : [t, ...d.turns] };
+          });
+        } catch (e) { fail(e); }
+      }, 250));
+    };
+    const reloadPeople = async () => {
+      try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (e) { fail(e); }
+    };
+    const off = api.subscribe(teamId, { turn: reloadTurn, people: reloadPeople });
+    return () => { off(); pending.forEach(clearTimeout); };
+  }, [teamId, meId]);
 
   // ── boot ──
   useEffect(() => {
     (async () => {
+      if (remoteEnabled) {
+        api.sb!.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') setRecovery(true); });
+        try { if (await api.currentProfile()) await loadRemote(); } catch (e) { fail(e); }
+        setReady(true);
+        return;
+      }
       let loaded: AppData | null = null;
       try {
         const raw = await AsyncStorage.getItem(DATA_KEY);
@@ -108,8 +181,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   });
 
   const mapTurn = useCallback((turnId: string, fn: (t: Turn) => Turn) => {
+    const before = dataRef.current.turns.find((t) => t.id === turnId);
     setData((d) => ({ ...d, turns: d.turns.map((t) => (t.id === turnId ? fn(t) : t)) }));
+    const team = dataRef.current.team?.id;
+    if (!remoteEnabled || !team || !before) return;
+    // New audit entries go to the append-only audit table; the rest of the record is saved
+    // by re-applying the same change to the latest server copy.
+    const after = fn(before);
+    const added = after.audit.filter((a) => !before.audit.some((b) => b.id === a.id));
+    const { audit: _x, ...b0 } = before;
+    const { audit: _y, ...a0 } = after;
+    const docChanged = JSON.stringify(b0) !== JSON.stringify(a0);
+    // Saves for one unit run strictly in order.
+    const prev = saveQueue.current.get(turnId) ?? Promise.resolve();
+    const job = prev.then(async () => {
+      try {
+        if (docChanged) await api.updateTurn(turnId, fn);
+        await api.appendAudit(team, turnId, added);
+      } catch (e) { fail(e); }
+    });
+    saveQueue.current.set(turnId, job);
   }, []);
+
+  /** Upload newly attached photos/videos, then point the record at the stored copies. */
+  const uploadMedia = (turnId: string, media: Media[]) => {
+    const team = dataRef.current.team?.id;
+    if (!remoteEnabled || !team) return;
+    media.forEach(async (m) => {
+      try {
+        const ref = await api.uploadMedia(team, m);
+        if (ref) mapTurn(turnId, (t) => replaceMediaUri(t, m.id, ref));
+      } catch (e) { fail(e); }
+    });
+  };
 
   /** Adds a system message when a stage finishes or the whole turn completes. */
   const withStageMessages = (before: Turn, after: Turn): Turn => {
@@ -132,8 +236,47 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     me,
     role,
     nameOf,
+    remote: remoteEnabled,
+    syncError,
+    clearSyncError: () => setSyncError(null),
+    recovery,
+
+    async refresh() {
+      if (!remoteEnabled || !meId) return;
+      try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team })); }
+      catch (e) { fail(e); }
+    },
+
+    async finishRecovery(password) {
+      const pwErr = validatePassword(password);
+      if (pwErr) return pwErr;
+      const e = await api.setNewPassword(password);
+      if (e) return e;
+      setRecovery(false);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.history.replaceState(null, '', '/');
+      return loadRemote();
+    },
+
+    async sendPasswordReset(email) {
+      if (!remoteEnabled) return 'Ask your property manager to reset your password.';
+      if (!validEmail(email)) return 'Enter your work email above first.';
+      const { error } = await api.sendReset(email);
+      return error ? error.message : null;
+    },
+
+    approveUser(id, approve) {
+      if (!remoteEnabled || role !== 'manager') return;
+      setData((d) => ({ ...d, users: d.users.map((u) => (u.id === id ? { ...u, approved: approve, active: approve ? true : u.active } : u)) }));
+      api.updateProfile(id, approve ? { approved: true, active: true } : { approved: false }).then(({ error }) => error && fail(error));
+    },
 
     async login(email, password) {
+      if (remoteEnabled) {
+        if (!validEmail(email)) return 'Enter a valid email address.';
+        const e = await api.signIn(email, password);
+        if (e) return e;
+        try { return await loadRemote(); } catch (err) { await api.signOut(); return err instanceof Error ? err.message : 'Could not load your team.'; }
+      }
       const now = Date.now();
       if (attempts.current.until > now) {
         return `Too many attempts. Try again in ${Math.ceil((attempts.current.until - now) / 1000)}s.`;
@@ -159,6 +302,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     logout() {
+      if (remoteEnabled) { api.signOut(); setData(empty); }
       setMeId(null);
       AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
       setData((d) => ({ ...d, viewAs: null }));
@@ -168,9 +312,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!u.name.trim()) return 'Enter your name.';
       if (!validEmail(u.email)) return 'Enter a valid email address.';
       if (!ROLES.includes(u.role)) return 'Choose your role.';
-      if (dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has a profile. Sign in instead.';
+      if (!remoteEnabled && dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has a profile. Sign in instead.';
       const pwErr = validatePassword(u.password);
       if (pwErr) return pwErr;
+      if (remoteEnabled) {
+        if (!u.teamCode?.trim()) return 'Enter the team code from your property manager.';
+        return api.signUp({ name: u.name, email: u.email, password: u.password, role: u.role, teamCode: u.teamCode });
+      }
       const salt = newSalt();
       const hash = await hashPassword(u.password, salt);
       const user: User = {
@@ -185,6 +333,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async addUser(u) {
       if (role !== 'manager') return 'Only the property manager can add team members.';
+      if (remoteEnabled) return `Share team code ${dataRef.current.team?.joinCode ?? ''} instead: new members create their own profile with it, then you approve them.`;
       if (!u.name.trim()) return 'Enter a name.';
       if (!validEmail(u.email)) return 'Enter a valid email address.';
       if (dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has an account.';
@@ -210,9 +359,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setUserActive(id, active) {
       if (id === meId) return;
       setData((d) => ({ ...d, users: d.users.map((u) => (u.id === id ? { ...u, active } : u)) }));
+      if (remoteEnabled) api.updateProfile(id, { active }).then(({ error }) => error && fail(error));
     },
 
     async setUserPassword(id, password) {
+      if (remoteEnabled) {
+        const u = dataRef.current.users.find((x) => x.id === id);
+        if (!u) return 'Person not found.';
+        const { error } = await api.sendReset(u.email);
+        return error ? error.message : null;
+      }
       const pwErr = validatePassword(password);
       if (pwErr) return pwErr;
       const salt = newSalt();
@@ -222,6 +378,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async changePassword(current, next) {
+      if (remoteEnabled) {
+        if (!me) return 'Not signed in.';
+        const pwErr = validatePassword(next);
+        if (pwErr) return pwErr;
+        return api.changePassword(me.email, current, next);
+      }
       if (!me || !me.salt) return 'Not signed in.';
       if ((await hashPassword(current, me.salt)) !== me.hash) return 'Current password is incorrect.';
       const pwErr = validatePassword(next);
@@ -237,6 +399,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async resetDemo() {
+      if (remoteEnabled) return;
       const fresh = await buildSeed();
       // keep any members the manager added so logins still work
       const extra = dataRef.current.users.filter((u) => !fresh.users.some((f) => f.id === u.id));
@@ -266,12 +429,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         audit: [aud('update', 'Created turn', `${TYPE_LABEL[t.type]} · Unit ${unit}`)],
       };
       setData((d) => ({ ...d, turns: [turn, ...d.turns] }));
+      const team = dataRef.current.team?.id;
+      if (remoteEnabled && team) saveQueue.current.set(id, api.insertTurn(team, me!.id, turn).catch(fail));
       return { id };
     },
 
     addItemMedia(turnId, itemId, media) {
       if (!me) return;
       const stamped = stampMedia(media, me.id);
+      uploadMedia(turnId, stamped);
       mapTurn(turnId, (t) => ({
         ...t,
         items: t.items.map((i) => (i.id === itemId ? { ...i, media: [...i.media, ...stamped] } : i)),
@@ -331,7 +497,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         description: i.description?.trim() || undefined,
         status: 'open',
         assignee: 'maintenance',
-        before: stampMedia(i.media, me.id),
+        before: (() => { const b = stampMedia(i.media, me.id); setTimeout(() => uploadMedia(turnId, b), 0); return b; })(),
         after: [],
         comments: [],
         createdBy: me.id,
@@ -349,6 +515,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     addIssueMedia(turnId, issueId, side, media) {
       if (!me) return;
       const stamped = stampMedia(media, me.id);
+      uploadMedia(turnId, stamped);
       mapTurn(turnId, (t) => ({
         ...t,
         issues: t.issues.map((x) => (x.id === issueId ? { ...x, [side]: [...x[side], ...stamped] } : x)),
@@ -425,8 +592,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     postMessage(turnId, text, mentions, media) {
       if (!me || (!text.trim() && media.length === 0)) return;
       const m: Message = { id: uid(), by: me.id, at: Date.now(), text: text.trim(), mentions, media: stampMedia(media, me.id) };
+      setTimeout(() => uploadMedia(turnId, m.media), 0);
       mapTurn(turnId, (t) => ({ ...t, messages: [...t.messages, m], audit: [...t.audit, aud('update', 'Posted a message', (text.trim() || 'Attachment').slice(0, 70))] }));
       setData((d) => ({ ...d, reads: { ...d.reads, [`${me.id}:${turnId}`]: Date.now() } }));
+      if (remoteEnabled) api.markRead(me.id, turnId).then(({ error }) => error && fail(error));
     },
 
     recordView(turnId) {
@@ -442,6 +611,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     markRead(turnId) {
       if (!me) return;
       setData((d) => ({ ...d, reads: { ...d.reads, [`${me.id}:${turnId}`]: Date.now() } }));
+      if (remoteEnabled) api.markRead(me.id, turnId).then(({ error }) => error && fail(error));
     },
 
     unread(turnId) {

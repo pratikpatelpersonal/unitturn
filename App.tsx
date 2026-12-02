@@ -11,7 +11,7 @@ import { IssueScreen, NewIssueScreen } from './src/screens/IssueScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MoreScreen } from './src/screens/MoreScreen';
 import { NewTurnScreen } from './src/screens/NewTurnScreen';
-import { AddMemberScreen, PasswordScreen, TeamScreen } from './src/screens/TeamScreens';
+import { AddMemberScreen, NewPasswordScreen, PasswordScreen, TeamScreen } from './src/screens/TeamScreens';
 import { TurnScreen } from './src/screens/TurnScreen';
 import { TurnsScreen } from './src/screens/TurnsScreen';
 import { WorkflowScreen } from './src/screens/WorkflowScreen';
@@ -56,7 +56,7 @@ function Shell() {
   // Reset navigation on sign-out; offer the guided tour once to the demo account.
   useEffect(() => {
     if (!store.me) { setStack([]); setTab('home'); setTour(null); tourOffered.current = false; }
-    else if (store.me.id === 'u_demo' && !tourOffered.current) { tourOffered.current = true; setTour(0); }
+    else if ((store.me.id === 'u_demo' || store.me.email.endsWith('@unitturn.test')) && !tourOffered.current) { tourOffered.current = true; setTour(0); }
   }, [store.me]);
 
   if (!store.ready) {
@@ -68,6 +68,7 @@ function Shell() {
     );
   }
   if (intro) return <Intro onDone={() => setIntro(false)} />;
+  if (store.recovery) return <NewPasswordScreen />;
   if (!store.me) return <LoginScreen />;
 
   const top = stack[stack.length - 1];
@@ -101,6 +102,12 @@ function Shell() {
           <MoreScreen nav={nav} />
         )}
       </View>
+
+      {store.syncError ? (
+        <Pressable onPress={store.clearSyncError} style={{ position: 'absolute', top: insets.top + 6, left: 12, right: 12, backgroundColor: colors.open, borderRadius: 10, padding: 12 }}>
+          <Text style={{ color: colors.white, fontSize: 13 }}>Not saved: {store.syncError} (tap to dismiss)</Text>
+        </Pressable>
+      ) : null}
 
       {tour !== null ? <TourCard step={tour} nav={nav} onStep={setTour} onClose={() => setTour(null)} raised={!top} /> : null}
 

@@ -11,8 +11,8 @@ export function TeamScreen({ nav }: { nav: Nav }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState<string | null>(null);
 
-  const status = (u: User) => (!u.hash ? 'Invite pending' : !u.active ? 'Deactivated' : 'Active');
-  const tone = (u: User) => (!u.hash ? 'progress' : !u.active ? 'neutral' : 'done');
+  const status = (u: User) => (u.approved === false ? 'Needs approval' : !u.hash ? 'Invite pending' : !u.active ? 'Deactivated' : 'Active');
+  const tone = (u: User) => (u.approved === false || !u.hash ? 'progress' : !u.active ? 'neutral' : 'done');
 
   const savePw = async () => {
     if (!sel) return;
@@ -21,14 +21,27 @@ export function TeamScreen({ nav }: { nav: Nav }) {
     setPw('');
     setErr(null);
     setSel(null);
-    Alert.alert('Password set', `${sel.name} can now sign in with the password you chose. Share it with them securely.`);
+    Alert.alert(
+      s.remote ? 'Reset email sent' : 'Password set',
+      s.remote ? `${sel.name} will get an email with a link to choose a new password.` : `${sel.name} can now sign in with the password you chose. Share it with them securely.`,
+    );
   };
 
   return (
     <Screen>
       <Header title="Team & logins" onBack={nav.pop} />
       <Body>
-        <Btn label="+ Add team member" onPress={() => nav.push({ name: 'addMember' })} />
+        {s.remote && s.data.team ? (
+          <Card style={{ gap: 6 }}>
+            <Label>Team code</Label>
+            <Text selectable style={{ color: colors.navy, fontSize: 26, letterSpacing: 4, fontWeight: '300' }}>{s.data.team.joinCode}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
+              New team members download UnitTurn, tap “Create your profile” and enter this code. They appear below as “Needs approval”; tap them to approve.
+            </Text>
+          </Card>
+        ) : (
+          <Btn label="+ Add team member" onPress={() => nav.push({ name: 'addMember' })} />
+        )}
         <Card style={{ padding: 0 }}>
           {s.data.users.map((u, i) => (
             <Pressable key={u.id} onPress={() => { setSel(u); setPw(''); setErr(null); }} style={({ pressed }) => ({ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 })}>
@@ -49,10 +62,19 @@ export function TeamScreen({ nav }: { nav: Nav }) {
       <Sheet visible={!!sel} onClose={() => setSel(null)} title={sel?.name ?? ''}>
         {sel ? (
           <>
-            <Text style={{ color: colors.muted }}>{sel.title} · {sel.email}</Text>
-            <Field label={sel.hash ? 'Reset password' : 'Set a password to activate'} value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={err} />
-            <Btn label={sel.hash ? 'Save new password' : 'Activate login'} onPress={savePw} disabled={!pw} />
-            {sel.id !== s.me?.id && sel.hash ? <Btn label={sel.active ? 'Deactivate account' : 'Reactivate account'} kind="secondary" onPress={() => { s.setUserActive(sel.id, !sel.active); setSel(null); }} /> : null}
+            <Text style={{ color: colors.muted }}>{sel.title || ROLE_LABEL[sel.role]} · {sel.email}</Text>
+            {s.remote && sel.approved === false ? (
+              <>
+                <Text style={{ color: colors.navy }}>Signed up as {ROLE_LABEL[sel.role]}. Approve only if you know this person.</Text>
+                <Btn label="Approve" onPress={() => { s.approveUser(sel.id, true); setSel(null); }} />
+                <Btn label="Decline" kind="secondary" onPress={() => { s.setUserActive(sel.id, false); setSel(null); }} />
+              </>
+            ) : s.remote ? (
+              <Btn label="Email a password-reset link" kind="secondary" onPress={savePw} />
+            ) : null}
+            {s.remote ? null : <Field label={sel.hash ? 'Reset password' : 'Set a password to activate'} value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={err} />}
+            {s.remote ? null : <Btn label={sel.hash ? 'Save new password' : 'Activate login'} onPress={savePw} disabled={!pw} />}
+            {sel.id !== s.me?.id && sel.hash && sel.approved !== false ? <Btn label={sel.active ? 'Deactivate account' : 'Reactivate account'} kind="secondary" onPress={() => { s.setUserActive(sel.id, !sel.active); setSel(null); }} /> : null}
           </>
         ) : null}
       </Sheet>
@@ -118,6 +140,23 @@ export function PasswordScreen({ nav }: { nav: Nav }) {
         <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry autoCapitalize="none" />
         <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={error} />
         <Btn label="Update password" onPress={submit} disabled={!cur || !next} />
+      </Body>
+    </Screen>
+  );
+}
+
+/** Opened from a password-reset email (backend mode). */
+export function NewPasswordScreen() {
+  const s = useStore();
+  const [pw, setPw] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Screen>
+      <Header title="Choose a new password" />
+      <Body>
+        <Field label="New password" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={error} />
+        <Btn label={busy ? 'One moment…' : 'Save and sign in'} disabled={!pw || busy} onPress={async () => { setBusy(true); const e = await s.finishRecovery(pw); setBusy(false); if (e) setError(e); }} />
       </Body>
     </Screen>
   );

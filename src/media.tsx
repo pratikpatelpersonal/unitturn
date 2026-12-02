@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { REMOTE_PREFIX, viewUrl } from './backend';
 import { Alert, Image, Modal, Pressable, Text, View } from 'react-native';
 import { fmtDuration, fmtTime } from './format';
 import { useStore } from './store';
@@ -60,16 +61,30 @@ export function AddProof({ onAdd, sample = 'Sample photo', sampleKind = 'photo' 
 }
 
 // ── Display ──
+/** Stored proof lives in private storage: swap its reference for a short-lived viewing link. */
+function useUri(uri?: string): string | undefined {
+  const isRemote = !!uri && uri.startsWith(REMOTE_PREFIX);
+  const [url, setUrl] = useState<string | undefined>(isRemote ? undefined : uri);
+  useEffect(() => {
+    if (!uri || !isRemote) { setUrl(uri); return; }
+    let live = true;
+    viewUrl(uri).then((u) => live && setUrl(u)).catch(() => live && setUrl(undefined));
+    return () => { live = false; };
+  }, [uri]);
+  return url;
+}
+
 const TINTS = ['#CFE3E7', '#D9E4EE', '#E4E9DD', '#EADFD6', '#DCD9EA'];
 
 export function MediaTile({ m, size = 84, onPress }: { m: Media; size?: number; onPress?: () => void }) {
   const [broken, setBroken] = useState(false);
+  const uri = useUri(m.uri);
   const tint = TINTS[m.id.charCodeAt(m.id.length - 1) % TINTS.length];
-  const showImage = m.kind === 'photo' && m.uri && !broken;
+  const showImage = m.kind === 'photo' && uri && !broken;
   return (
     <Pressable onPress={onPress} style={{ width: size, height: size, borderRadius: 10, overflow: 'hidden', backgroundColor: m.kind === 'video' ? colors.navyDeep : tint }}>
       {showImage ? (
-        <Image source={{ uri: m.uri }} style={{ width: size, height: size }} onError={() => setBroken(true)} />
+        <Image source={{ uri }} style={{ width: size, height: size }} onError={() => setBroken(true)} />
       ) : m.kind === 'video' ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <View style={{ width: size * 0.38, height: size * 0.38, borderRadius: size * 0.19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' }}>
@@ -123,6 +138,7 @@ export function ViewerProvider({ children }: { children: React.ReactNode }) {
   const { nameOf } = useStore();
   const [state, setState] = useState<{ items: Media[]; i: number } | null>(null);
   const m = state ? state.items[state.i] : null;
+  const url = useUri(m?.uri);
   return (
     <ViewerCtx.Provider value={{ open: (items, i) => setState({ items, i }) }}>
       {children}
@@ -130,10 +146,10 @@ export function ViewerProvider({ children }: { children: React.ReactNode }) {
         <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}>
           {m ? (
             <>
-              {m.kind === 'video' && m.uri ? (
-                <Player uri={m.uri} />
-              ) : m.kind === 'photo' && m.uri ? (
-                <Image source={{ uri: m.uri }} style={{ width: '100%', height: '70%' }} resizeMode="contain" />
+              {m.kind === 'video' && url ? (
+                <Player key={url} uri={url} />
+              ) : m.kind === 'photo' && url ? (
+                <Image source={{ uri: url }} style={{ width: '100%', height: '70%' }} resizeMode="contain" />
               ) : (
                 <View style={{ alignSelf: 'center', width: '88%', aspectRatio: 1.2, borderRadius: 14, backgroundColor: m.kind === 'video' ? colors.navyDeep : '#CFE3E7', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
                   <Text style={{ fontSize: 44, color: m.kind === 'video' ? colors.white : colors.navy, opacity: 0.6 }}>{m.kind === 'video' ? '▶' : '▣'}</Text>

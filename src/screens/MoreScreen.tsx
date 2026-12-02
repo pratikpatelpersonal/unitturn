@@ -61,7 +61,7 @@ export function MoreScreen({ nav }: { nav: Nav }) {
           <Row title="Change password" onPress={() => nav.push({ name: 'password' })} />
         </Card>
 
-        {isMgr ? (
+        {isMgr && !s.remote ? (
           <Btn
             label="Reset demo data"
             kind="secondary"
@@ -69,7 +69,7 @@ export function MoreScreen({ nav }: { nav: Nav }) {
           />
         ) : null}
         <Btn label="Sign out" kind="ghost" onPress={s.logout} />
-        <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>UnitTurn · demo build</Text>
+        <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>{s.remote ? `UnitTurn · ${s.data.team?.name ?? ''}` : 'UnitTurn · demo build'}</Text>
       </Body>
     </Screen>
   );

@@ -28,6 +28,7 @@ export interface User {
   salt?: string;
   hash?: string; // undefined = invite pending (no password set yet)
   active: boolean;
+  approved?: boolean; // backend mode: a manager must approve new sign-ups
   createdAt: number;
 }
 
@@ -129,6 +130,7 @@ export interface AppData {
   reads: Record<string, number>; // `${userId}:${turnId}` -> last read ts
   viewAs: Role | null;
   version: number;
+  team?: { id: string; name: string; joinCode: string } | null; // backend mode only
 }
 
 export type Tab = 'home' | 'turns' | 'inbox' | 'more';
