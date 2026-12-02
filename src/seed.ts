@@ -138,7 +138,7 @@ export async function buildSeed(): Promise<AppData> {
   const salt = newSalt();
   const demo: User = {
     id: PEOPLE.demo,
-    name: 'Beatriz Patel',
+    name: 'Ariff McLaren',
     email: DEMO_EMAIL,
     role: 'manager',
     title: 'Property Manager',

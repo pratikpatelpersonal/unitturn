@@ -12,12 +12,12 @@ Type-check: npx tsc --noEmit
 - src/types.ts: Role (maintenance, leasing, manager, assistant), Turn, Item, Issue, Message, AuditEntry
 - src/workflow.ts: STAGES, TEMPLATES, permission helpers, lock rules (source of truth for the workflow)
 - src/store.tsx: state, auth, audit stamping, AsyncStorage persistence (device-local, demo-grade)
-- src/seed.ts: demo data. Demo login: beatriz.patel@unitturn.test / UnitTurn2026! (Property Manager)
+- src/seed.ts: demo data. Demo login: ariff.mclaren@unitturn.test / UnitTurn2026! (Property Manager)
 - src/screens/: Home (Simple/Detailed toggle), Turns, NewTurn (bed/bath dropdowns, date picker), Turn (Tasks/Issues/Proof/Thread/Audit), Inbox, More, Team, Login
 - src/ui.tsx: shared components (Dropdown, DatePickerSheet, Sheet, Segmented...)
 - src/Tour.tsx: guided walkthrough for the demo account
 - src/Intro.tsx: opening animation (chaos → one checklist → wordmark), skippable, plays on every launch
-- Demo build opens straight into Beatriz Patel (u_demo, Property Manager) with no login (store.tsx boot)
+- Demo build opens straight into Ariff McLaren (u_demo, Property Manager) with no login (store.tsx boot)
 
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.

@@ -45,5 +45,5 @@ export function validEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-export const DEMO_EMAIL = 'beatriz.patel@unitturn.test';
+export const DEMO_EMAIL = 'ariff.mclaren@unitturn.test';
 export const DEMO_PASSWORD = 'UnitTurn2026!';
