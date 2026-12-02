@@ -20,7 +20,8 @@ const q = (v: unknown) => (v === null || v === undefined ? 'null' : `'${String(v
   const idMap = new Map(seed.users.map((u) => [u.id, randomUUID()]));
   const remap = (s: string) => { for (const [a, b] of idMap) s = s.split(`"${a}"`).join(`"${b}"`); return s; };
 
-  const out: string[] = ['begin;', `insert into public.teams (id, name) values (${q(team)}, 'Demo Property');`];
+  // The audit table stamps server time on insert; switch that off while loading the demo history.
+  const out: string[] = ['begin;', 'alter table public.audit disable trigger audit_stamp;', `insert into public.teams (id, name) values (${q(team)}, 'Demo Property');`];
   for (const u of seed.users) {
     const id = idMap.get(u.id)!;
     const pass = u.id === 'u_demo' ? pw : randomBytes(24).toString('base64url'); // teammates: placeholder logins nobody knows
@@ -37,9 +38,20 @@ const q = (v: unknown) => (v === null || v === undefined ? 'null' : `'${String(v
     const { audit, ...doc } = t;
     out.push(`insert into public.turns (id, team_id, doc, created_by) values (${q(t.id)}, ${q(team)}, ${q(remap(JSON.stringify(doc)))}::jsonb, ${q(idMap.get(t.createdBy) ?? idMap.get('u_demo'))});`);
     for (const a of audit) {
-      out.push(`insert into public.audit (id, team_id, turn_id, by, as_role, kind, action, detail) values (${q(a.id)}, ${q(team)}, ${q(t.id)}, ${q(idMap.get(a.by) ?? idMap.get('u_demo'))}, ${q(a.as)}, ${q(a.kind)}, ${q(a.action)}, ${q(a.detail)});`);
+      out.push(`insert into public.audit (id, team_id, turn_id, at, by, as_role, kind, action, detail) values (${q(a.id)}, ${q(team)}, ${q(t.id)}, to_timestamp(${a.at / 1000}), ${q(idMap.get(a.by) ?? idMap.get('u_demo'))}, ${q(a.as)}, ${q(a.kind)}, ${q(a.action)}, ${q(a.detail)});`);
     }
   }
-  out.push('commit;');
+  out.push('alter table public.audit enable trigger audit_stamp;', 'commit;');
+  if (process.env.FORMAT === 'json') {
+    // Same data as JSON (team-less), for loading through the app's own API.
+    // Ids here are the seed's placeholders (u_demo, u_marcus…); the loader swaps in real account ids by email.
+    const uid = (x: string) => x;
+    console.log(JSON.stringify({
+      users: seed.users.map((u) => ({ old: u.id, email: u.email })),
+      turns: seed.turns.map((t) => { const { audit, ...doc } = t; return { id: t.id, created_by: uid(t.createdBy), doc }; }),
+      audit: seed.turns.flatMap((t) => t.audit.map((a) => ({ id: a.id, turn_id: t.id, at: a.at, by: uid(a.by), as: a.as, kind: a.kind, action: a.action, detail: a.detail ?? null }))),
+    }));
+    return;
+  }
   console.log(out.join('\n'));
 })();

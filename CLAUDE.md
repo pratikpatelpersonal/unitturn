@@ -29,8 +29,13 @@ Type-check: npx tsc --noEmit
 ## ON HOLD (do not change until the user confirms)
 Remove "Move-in welcome" stage (internal app, no resident messaging) and replace "Leasing walkthrough" with just the pre-move-in check. Open: does 72-hour follow-up stay? does move-out key-return stay with Assistant PM?
 
+## Backend (live)
+- Supabase org `UnitTurn`, project `unitturn` (ref dzxmdlcnwsbzzmolwhzt, us-east-1). Migrations 0001, 0002 applied. Demo team "Demo Property" loaded (team code in the Team screen).
+- .env holds the public URL + publishable key (safe to commit). Never commit the demo password.
+- Verified end-to-end: Ariff signs in, units load, messages save, audit appends, photo uploads to private storage and displays.
+
 ## Production gaps
-Backend code is written and tested locally (see supabase/SETUP.md); the Supabase project itself still has to be created in a separate `UnitTurn` org. Push notifications not built yet. Not tested on a physical phone (native camera/video).
+ Push notifications not built yet. Not tested on a physical phone (native camera/video).
 
 ## Hosting (kept separate from other apps)
 - Netlify project `unitturn` in the Rygim team. Config: netlify.toml (build: expo web export → dist).
