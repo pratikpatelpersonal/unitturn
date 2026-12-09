@@ -242,6 +242,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     saveQueue.current.set(turnId, job);
   }, []);
 
+  /**
+   * Save "read up to now" for a unit. Queued behind that unit's other saves, so a unit that was
+   * just created (and opened straight away) exists in the database before its read marker does.
+   */
+  const saveReadMarker = (userId: string, turnId: string) => {
+    const prev = saveQueue.current.get(turnId) ?? Promise.resolve();
+    const job = prev.then(async () => {
+      const { error } = await api.markRead(userId, turnId);
+      if (error) fail(error);
+    });
+    saveQueue.current.set(turnId, job);
+  };
+
   /** Upload newly attached photos/videos, then point the record at the stored copies. */
   const uploadMedia = (turnId: string, media: Media[]) => {
     const team = dataRef.current.team?.id;
@@ -777,7 +790,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setTimeout(() => uploadMedia(turnId, m.media), 0);
       mapTurn(turnId, (t) => ({ ...t, messages: [...t.messages, m], audit: [...t.audit, aud('update', replyTo ? 'Replied to a message' : 'Posted a message', (text.trim() || 'Attachment').slice(0, 70))] }));
       setData((d) => ({ ...d, reads: { ...d.reads, [`${me.id}:${turnId}`]: Date.now() } }));
-      if (remoteEnabled) api.markRead(me.id, turnId).then(({ error }) => error && fail(error));
+      if (remoteEnabled) saveReadMarker(me.id, turnId);
     },
 
     toggleLike(turnId, messageId) {
@@ -817,7 +830,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     markRead(turnId) {
       if (!me) return;
       setData((d) => ({ ...d, reads: { ...d.reads, [`${me.id}:${turnId}`]: Date.now() } }));
-      if (remoteEnabled) api.markRead(me.id, turnId).then(({ error }) => error && fail(error));
+      if (remoteEnabled) saveReadMarker(me.id, turnId);
     },
 
     unread(turnId) {
