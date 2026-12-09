@@ -25,7 +25,8 @@ Type-check: npx tsc --noEmit
 
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.
-- Leasing Agent and Assistant PM have identical capabilities (either can do the other's tasks, start turns, verify, reopen, see the Audit tab). Maintenance does not see Audit.
+- Leasing Agent and Assistant PM have identical capabilities (either can do the other's tasks, start turns, verify, reopen).
+- Audit tab is visible to everyone on the team, Maintenance included.
 - Reopen: PM, Assistant PM and Leasing can reopen a done task, a verified issue, or a completed unit (reopens its final sign-off stage), with an optional reason posted to the thread and audit.
 - Hosted/shared demos use the name "Turnip Crew", not Modera branding.
 

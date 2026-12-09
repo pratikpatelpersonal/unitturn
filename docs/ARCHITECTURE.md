@@ -26,7 +26,7 @@ All access goes through `EntrataClient` in `src/integrations/entrata.ts`. Planne
 ## Security: what is built vs. what the backend adds
 
 Built now (client side, no extra cost):
-- Role-based permissions on every action; audit trail limited to managers.
+- Role-based permissions on every action; audit trail visible to the whole team.
 - Per-unit audit trail (views and changes), plus report sends with a SHA-256 fingerprint.
 - Salted password hashes, 5-try lockout, minimum password rules.
 - Session token in the phone Keychain/Keystore (`expo-secure-store`), 12-hour expiry.

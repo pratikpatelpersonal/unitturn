@@ -43,7 +43,7 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'Audit trail',
-    body: 'Each unit keeps a record of who viewed its thread and who changed the record, with role and time. Open the Audit tab. The Property Manager, Assistant PM and Leasing Agents can see it.',
+    body: 'Each unit keeps a record of who viewed its thread and who changed the record, with role and time. Open the Audit tab. Everyone on the team can see it.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'turn', id: 't_c437', tab: 'audit' }); },
   },
   {

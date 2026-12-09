@@ -236,8 +236,8 @@ export const canVerify = (r: Role) => r === 'manager' || isOffice(r);
 export const canStartTurn = (r: Role) => r === 'manager' || isOffice(r);
 /** Reopen a finished task, a verified issue or a completed turn. */
 export const canReopen = (r: Role) => r === 'manager' || isOffice(r);
-/** The audit trail is for the Property Manager, Assistant PM and Leasing Agent (the database enforces the same rule). */
-export const canSeeAudit = (r: Role) => r === 'manager' || isOffice(r);
+/** Everyone on the team can see the audit trail (the database enforces the same rule). */
+export const canSeeAudit = (_r: Role) => true;
 
 /** Tasks to reopen when a completed turn is reopened: the last stage that has tasks (its sign-off). */
 export function finalStageItems(turn: Turn): Item[] {
