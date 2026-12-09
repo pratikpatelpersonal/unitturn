@@ -2,7 +2,8 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from './theme';
-import { Nav } from './types';
+import { useStore } from './store';
+import { Nav, ROLE_LABEL } from './types';
 
 export interface TourStep {
   title: string;
@@ -13,7 +14,7 @@ export interface TourStep {
 export const TOUR: TourStep[] = [
   {
     title: 'Welcome: Today',
-    body: 'Each person lands on what is waiting on them. You are signed in as the Property Manager, so you see everything. Tap Next to walk through a move-out.',
+    body: 'Each person lands on what is waiting on them. {role} Tap Next to walk through a move-out.',
     run: (n) => n.goTab('home'),
   },
   {
@@ -70,7 +71,11 @@ export const TOUR: TourStep[] = [
 
 export function TourCard({ step, nav, onStep, onClose, raised }: { step: number; nav: Nav; onStep: (i: number) => void; onClose: () => void; raised: boolean }) {
   const insets = useSafeAreaInsets();
+  const role = useStore().role;
   const s = TOUR[step];
+  const who = role === 'manager'
+    ? 'You are signed in as the Property Manager, so you see everything.'
+    : `You are signed in as ${role ? ROLE_LABEL[role] : 'a team member'}; your tasks and the issues you can act on come first.`;
   const last = step === TOUR.length - 1;
   const go = (i: number) => { onStep(i); TOUR[i].run(nav); };
   return (
@@ -81,7 +86,7 @@ export function TourCard({ step, nav, onStep, onClose, raised }: { step: number;
           <Pressable onPress={onClose} hitSlop={10}><Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 12 }}>Skip ✕</Text></Pressable>
         </View>
         <Text style={{ color: '#fff', fontSize: 17, fontWeight: '300' }}>{s.title}</Text>
-        <Text style={{ color: 'rgba(255,255,255,0.82)', fontSize: 13, lineHeight: 19 }}>{s.body}</Text>
+        <Text style={{ color: 'rgba(255,255,255,0.82)', fontSize: 13, lineHeight: 19 }}>{s.body.replace('{role}', who)}</Text>
         <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
           {step > 0 ? (
             <Pressable onPress={() => go(step - 1)} style={{ paddingVertical: 9, paddingHorizontal: 14 }}><Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', letterSpacing: 1 }}>BACK</Text></Pressable>

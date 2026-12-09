@@ -66,7 +66,8 @@ function Shell() {
     push: (r) => setStack((s) => [...s, r]),
     pop,
     goTab: (t) => { setStack([]); setTab(t); },
-    startTour: () => { setStack([]); setTab('home'); setTour(0); },
+    // The tour walks through the demo units, so it is only offered when they exist.
+    startTour: store.data.turns.some((t) => t.id === 't_c437') ? () => { setStack([]); setTab('home'); setTour(0); } : undefined,
   };
 
   // Android hardware back button.
@@ -81,8 +82,8 @@ function Shell() {
   // Reset navigation on sign-out; offer the guided tour once to the demo account.
   useEffect(() => {
     if (!store.me) { setStack([]); setTab('home'); setTour(null); tourOffered.current = false; }
-    else if ((store.me.id === 'u_demo' || store.me.email.endsWith('@unitturn.test')) && !tourOffered.current) { tourOffered.current = true; setTour(0); }
-  }, [store.me]);
+    else if ((store.me.id === 'u_demo' || store.me.email === 'ariff.mclaren@unitturn.test') && store.data.turns.some((t) => t.id === 't_c437') && !tourOffered.current) { tourOffered.current = true; setTour(0); }
+  }, [store.me, store.data.turns.length]);
 
   if (!store.ready) {
     return (
