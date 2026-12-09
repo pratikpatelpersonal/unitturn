@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
+import { timeAgo } from '../format';
+import { inviteEmail, sendInvite } from '../invite';
 import { useStore } from '../store';
 import { colors } from '../theme';
 import { Nav, Role, ROLES, ROLE_BLURB, ROLE_LABEL, User } from '../types';
@@ -10,68 +12,62 @@ export function TeamScreen({ nav }: { nav: Nav }) {
   const [sel, setSel] = useState<User | null>(null);
   const [pw, setPw] = useState('');
   const [err, setErr] = useState<string | null>(null);
-
-  const status = (u: User) => (u.approved === false ? 'Needs approval' : !u.hash ? 'Invite pending' : !u.active ? 'Deactivated' : 'Active');
-  const tone = (u: User) => (u.approved === false || !u.hash ? 'progress' : !u.active ? 'neutral' : 'done');
+  const status = (u: User) => (!u.hash ? 'Invited' : !u.active ? 'Deactivated' : 'Joined');
+  const tone = (u: User) => (!u.hash ? 'progress' : !u.active ? 'neutral' : 'done');
+  const joined = s.data.users.filter((u) => u.hash).length;
+  const invited = s.data.users.filter((u) => !u.hash).length;
 
   const savePw = async () => {
     if (!sel) return;
     const e = await s.setUserPassword(sel.id, pw);
     if (e) return setErr(e);
-    setPw('');
-    setErr(null);
-    setSel(null);
-    Alert.alert(
-      'Password set',
-      `${sel.name} can now sign in with the password you chose. Share it with them securely.`,
-    );
+    setPw(''); setErr(null); setSel(null);
+    Alert.alert('Password reset', `Share the new password with ${sel.name} securely.`);
   };
 
   return (
     <Screen>
-      <Header title="Team & logins" onBack={nav.pop} />
+      <Header title="Team" subtitle={s.data.settings.team.name} onBack={nav.pop} />
       <Body>
-        {s.remote && s.data.team ? (
-          <Card style={{ gap: 6 }}>
-            <Label>Team code</Label>
-            <Text selectable style={{ color: colors.navy, fontSize: 26, letterSpacing: 4, fontWeight: '300' }}>{s.data.team.joinCode}</Text>
-            <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
-              Share this code: teammates tap “Create your profile → Join my team” and enter it. They appear below as “Needs approval”. Or add them yourself with a temporary password.
-            </Text>
-          </Card>
-        ) : null}
-        <Btn label="+ Add team member" onPress={() => nav.push({ name: 'addMember' })} />
+        <Card style={{ gap: 4 }}>
+          <Text style={{ color: colors.navy, fontSize: 14, lineHeight: 20 }}>Only you can add people. Invite each person with their role and designation; they get an email with a one-time code and set their own password.</Text>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>{joined} joined · {invited} invite{invited === 1 ? '' : 's'} pending</Text>
+        </Card>
+        <Btn label="+ Invite a team member" onPress={() => nav.push({ name: 'addMember' })} />
         <Card style={{ padding: 0 }}>
           {s.data.users.map((u, i) => (
             <Pressable key={u.id} onPress={() => { setSel(u); setPw(''); setErr(null); }} style={({ pressed }) => ({ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 })}>
               <Avatar name={u.name} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: colors.navy, fontSize: 15 }}>{u.name}{u.id === s.me?.id ? ' (you)' : ''}</Text>
-                <Text style={{ color: colors.muted, fontSize: 12 }}>{ROLE_LABEL[u.role]} · {u.email}</Text>
+                <Text style={{ color: colors.muted, fontSize: 12 }}>{u.title} · {ROLE_LABEL[u.role]}</Text>
+                <Text style={{ color: colors.faint, fontSize: 11 }}>{u.email}{!u.hash && u.invitedAt ? ` · invited ${timeAgo(u.invitedAt)}` : ''}</Text>
               </View>
               <Pill label={status(u)} tone={tone(u) as any} />
             </Pressable>
           ))}
         </Card>
-        <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
-          Roles decide what each person can do. Maintenance crew complete repair tasks, leasing agents inspect and verify, the assistant property manager handles keys, parking and welcome, and the property manager sees everything, manages logins and reviews the audit trail.
-        </Text>
       </Body>
 
       <Sheet visible={!!sel} onClose={() => setSel(null)} title={sel?.name ?? ''}>
         {sel ? (
           <>
-            <Text style={{ color: colors.muted }}>{sel.title || ROLE_LABEL[sel.role]} · {sel.email}</Text>
-            {s.remote && sel.approved === false ? (
+            <Text style={{ color: colors.muted }}>{sel.title} · {ROLE_LABEL[sel.role]} · {sel.email}</Text>
+            {!sel.hash ? (
               <>
-                <Text style={{ color: colors.navy }}>Signed up as {ROLE_LABEL[sel.role]}. Approve only if you know this person.</Text>
-                <Btn label="Approve" onPress={() => { s.approveUser(sel.id, true); setSel(null); }} />
-                <Btn label="Decline" kind="secondary" onPress={() => { s.setUserActive(sel.id, false); setSel(null); }} />
+                <Card style={{ backgroundColor: colors.progressSoft, borderColor: colors.progressSoft }}>
+                  <Text style={{ color: colors.progress, fontSize: 13 }}>Hasn’t joined yet. Invite code {sel.inviteCode}.</Text>
+                </Card>
+                <Btn label="Resend invite email" onPress={async () => { const r = await s.resendInvite(sel.id); if (r.error) { setErr(r.error); return; } setSel(null); nav.push({ name: 'invite', userId: r.id! }); }} />
+                <Btn label="Cancel invite" kind="secondary" onPress={() => { s.setUserActive(sel.id, false); setSel(null); }} />
               </>
-            ) : null}
-            {s.remote && sel.approved === false ? null : <Field label={sel.hash ? 'Reset password' : 'Set a password to activate'} value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={err} />}
-            {s.remote && sel.approved === false ? null : <Btn label={sel.hash ? 'Save new password' : 'Activate login'} onPress={savePw} disabled={!pw} />}
-            {sel.id !== s.me?.id && sel.hash && sel.approved !== false ? <Btn label={sel.active ? 'Deactivate account' : 'Reactivate account'} kind="secondary" onPress={() => { s.setUserActive(sel.id, !sel.active); setSel(null); }} /> : null}
+            ) : (
+              <>
+                <Field label="Reset password" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={err} />
+                <Btn label="Save new password" onPress={savePw} disabled={!pw} />
+                {sel.id !== s.me?.id ? <Btn label={sel.active ? 'Deactivate account' : 'Reactivate account'} kind="secondary" onPress={() => { s.setUserActive(sel.id, !sel.active); setSel(null); }} /> : null}
+              </>
+            )}
           </>
         ) : null}
       </Sheet>
@@ -85,35 +81,66 @@ export function AddMemberScreen({ nav }: { nav: Nav }) {
   const [email, setEmail] = useState('');
   const [title, setTitle] = useState('');
   const [role, setRole] = useState<Role>('maintenance');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
-    const e = await s.addUser({ name, email, role, title, password });
-    if (e) return setError(e);
-    Alert.alert('Team member added', `${name.trim()} can sign in with ${email.trim().toLowerCase()} and the password you set.`);
+    setBusy(true);
+    const r = await s.inviteUser({ name, email, role, title });
+    setBusy(false);
+    if (r.error) return setError(r.error);
     nav.pop();
+    nav.push({ name: 'invite', userId: r.id! });
   };
 
   return (
     <Screen>
-      <Header title="Add team member" onBack={nav.pop} />
+      <Header title="Invite a team member" onBack={nav.pop} />
       <Body>
         <Field label="Full name" value={name} onChangeText={setName} placeholder="Jordan Lee" />
         <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="jordan@company.com" />
-        <Field label="Job title (optional)" value={title} onChangeText={setTitle} placeholder="Maintenance Technician" />
         <View style={{ gap: 8 }}>
-          <Label>Role</Label>
+          <Label>Role (decides what they can do)</Label>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {ROLES.map((r) => <Chip key={r} label={ROLE_LABEL[r]} on={role === r} onPress={() => setRole(r)} />)}
           </View>
-          <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
-            {ROLE_BLURB[role]}
-          </Text>
+          <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>{ROLE_BLURB[role]}</Text>
         </View>
-        <Field label="Temporary password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" />
+        <Field label="Designation (shown to the team)" value={title} onChangeText={setTitle} placeholder={role === 'maintenance' ? 'e.g. Lead Technician, Porter' : role === 'leasing' ? 'e.g. Senior Leasing Consultant' : 'e.g. Community Manager'} />
         {error ? <Text style={{ color: colors.open }}>{error}</Text> : null}
-        <Btn label="Create login" onPress={submit} disabled={!name || !email || !password} />
+        <Btn label={busy ? 'One moment…' : 'Invite and email them'} onPress={submit} disabled={busy || !name || !email} />
+      </Body>
+    </Screen>
+  );
+}
+
+/** Shows the invite email and opens it in the mail app (phone). */
+export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) {
+  const s = useStore();
+  const u = s.data.users.find((x) => x.id === userId);
+  const [state, setState] = useState<'idle' | 'opened' | 'demo'>('idle');
+  const mail = u ? inviteEmail(s.data.settings.team.name, s.me?.name ?? 'Your property manager', u) : null;
+  const send = async () => { if (u && mail) setState(await sendInvite(u.email, mail.subject, mail.body)); };
+  useEffect(() => { send(); }, []);
+  if (!u || !mail) return null;
+  return (
+    <Screen>
+      <Header title="Invite sent" onBack={nav.pop} />
+      <Body>
+        <Card style={{ backgroundColor: colors.doneSoft, borderColor: colors.doneSoft, gap: 4 }}>
+          <Text style={{ color: colors.done, fontWeight: '700' }}>{u.name} is on the team as {u.title}</Text>
+          <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 19 }}>
+            {state === 'demo' ? 'Demo: nothing was emailed. On a phone your mail app opens with this invite ready to send.' : 'Your mail app opened with this invite ready to send.'} They show as Invited until they join.
+          </Text>
+        </Card>
+        <Label>The email</Label>
+        <Card style={{ gap: 8 }}>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>To: {u.email}</Text>
+          <Text style={{ color: colors.navy, fontSize: 14, fontWeight: '600' }}>{mail.subject}</Text>
+          <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 19 }}>{mail.body}</Text>
+        </Card>
+        <Btn label="Open in mail app again" kind="secondary" onPress={send} />
+        <Btn label="Done" onPress={nav.pop} />
       </Body>
     </Screen>
   );

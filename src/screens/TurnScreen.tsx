@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { fmtDate, fmtTime, timeAgo } from '../format';
+import { residentName } from '../settings';
 import { AddProof, MediaStrip, MediaTile, useViewer } from '../media';
 import { useStore } from '../store';
 import { colors, radius } from '../theme';
 import { AuditEntry, Media, Message, Nav, Role, ROLE_LABEL, Turn } from '../types';
 import { Avatar, Body, Btn, Card, Check, Chip, Empty, Header, Label, Pill, Progress, RolePill, Screen, Segmented, Sheet } from '../ui';
 import {
-  canDoItem, canSeeAudit, currentStageKey, ISSUE_STATUS_LABEL, isComplete, lockReason, progress, PROOF_LABEL, proofOk, STAGES, stageDef,
+  canDoItem, canSeeAudit, ISSUE_STATUS_LABEL, isComplete, lockReason, progress, proofLabel, proofMet, proofOk, ruleOf, STAGES, stageDone,
   stageItems, statusLabel, TYPE_LABEL, unverifiedIssues,
 } from '../workflow';
 
@@ -31,7 +32,8 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
   const p = progress(turn);
   const done = isComplete(turn);
   const issuesOpen = unverifiedIssues(turn).length;
-  const cur = currentStageKey(turn);
+  const sentReport = [...data.reports].reverse().find((r) => r.turnId === turn.id);
+  const canReport = !!store.role && store.role !== 'maintenance';
 
   return (
     <Screen>
@@ -39,13 +41,23 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
       <Body>
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.type === 'move_out' ? 'Outgoing' : 'Incoming'} · {turn.person.replace(/ \((outgoing|incoming)\)/, '')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.type === 'move_out' ? 'Outgoing' : 'Incoming'} · {residentName(turn.person, data.settings, store.me?.role === 'manager')}</Text>
             <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.plan}</Text>
           </View>
           <Progress pct={done ? 100 : p.pct} tone={done ? 'done' : 'teal'} />
           <Text style={{ color: colors.navy, fontSize: 13 }}>{p.done} of {p.total} tasks done{issuesOpen ? ` · ${issuesOpen} issue${issuesOpen > 1 ? 's' : ''} to close out` : ''}</Text>
           <Stepper turn={turn} />
         </Card>
+
+        {done ? (
+          <Card style={{ backgroundColor: colors.doneSoft, borderColor: colors.doneSoft, gap: 8 }}>
+            <Text style={{ color: colors.done, fontWeight: '700' }}>{sentReport ? `Report sent ${timeAgo(sentReport.at)}` : 'Complete. The completion report is ready.'}</Text>
+            <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 18 }}>
+              {sentReport ? `PDF went to ${sentReport.to.length} teammate${sentReport.to.length === 1 ? '' : 's'}. You can send it again or to someone else.` : 'A PDF of every task, proof photo, issue and sign-off, ready to email to the team.'}
+            </Text>
+            {canReport ? <Btn label={sentReport ? 'Open report' : 'Review & email report'} small onPress={() => nav.push({ name: 'report', turnId: turn.id })} /> : <Text style={{ color: colors.muted, fontSize: 12 }}>Leasing and management send the report.</Text>}
+          </Card>
+        ) : null}
 
         <Segmented<Tab>
           value={tab}
@@ -61,20 +73,21 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
 
         {tab === 'checklist' && (
           <View style={{ gap: 14 }}>
+            <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>Tasks can be done in any order. Start wherever the unit allows.</Text>
             {STAGES[turn.type].map((st, idx) => {
               const items = stageItems(turn, st.key);
               const sd = items.filter((i) => i.done).length;
-              const future = cur ? STAGES[turn.type].findIndex((s) => s.key === cur) < idx : false;
               return (
-                <View key={st.key} style={{ gap: 8, opacity: future ? 0.55 : 1 }}>
+                <View key={st.key} style={{ gap: 8 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Label style={{ flex: 1 } as any}>{idx + 1}. {st.label}</Label>
+                    <Label style={{ flex: 1 } as any}>{st.label}</Label>
                     <RolePill role={st.owner} />
                     <Text style={{ color: colors.muted, fontSize: 12 }}>{sd}/{items.length}</Text>
                   </View>
                   <Card style={{ padding: 0 }}>
                     {items.map((it, i) => {
                       const lock = lockReason(turn, it);
+                      const rule = ruleOf(data.settings, turn, it);
                       return (
                         <Pressable key={it.id} onPress={() => setOpenItem(it.id)} style={({ pressed }) => ({ padding: 13, flexDirection: 'row', gap: 12, alignItems: 'center', borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 })}>
                           <Check done={it.done} locked={!!lock} />
@@ -82,7 +95,8 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
                             <Text style={{ color: it.done ? colors.muted : colors.navy, fontSize: 14, lineHeight: 19 }}>{it.text}</Text>
                             <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                               {it.owner !== st.owner ? <Pill label={ROLE_LABEL[it.owner]} tone="teal" /> : null}
-                              {it.proof !== 'none' ? <Pill label={it.done || it.media.length ? `${it.media.length} proof` : PROOF_LABEL[it.proof]} tone={it.done ? 'done' : it.media.length ? 'teal' : 'neutral'} /> : null}
+                              {rule.essential === false ? <Pill label="Optional" tone="neutral" /> : null}
+                              {rule.proof !== 'none' ? <Pill label={it.done || it.media.length ? `${it.media.length} proof` : proofLabel(rule)} tone={it.done ? 'done' : it.media.length ? 'teal' : rule.required ? 'progress' : 'neutral'} /> : null}
                               {it.done && it.doneBy ? <Text style={{ color: colors.faint, fontSize: 11 }}>{store.nameOf(it.doneBy).split(' ')[0]} · {timeAgo(it.doneAt!)}</Text> : null}
                             </View>
                           </View>
@@ -133,21 +147,20 @@ export function IssuePill({ status }: { status: keyof typeof ISSUE_STATUS_LABEL 
 }
 
 function Stepper({ turn }: { turn: Turn }) {
-  const cur = currentStageKey(turn);
   const stages = STAGES[turn.type];
-  const curIdx = cur ? stages.findIndex((s) => s.key === cur) : stages.length;
+  const curIdx = -1;
   return (
     <View style={{ flexDirection: 'row', marginTop: 4 }}>
       {stages.map((s, i) => {
-        const state = i < curIdx ? 'done' : i === curIdx ? 'cur' : 'todo';
+        const state = stageDone(turn, s.key) ? 'done' : stageItems(turn, s.key).some((x) => x.done) ? 'cur' : 'todo';
         return (
           <View key={s.key} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
-              <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? 'transparent' : i <= curIdx ? colors.teal : colors.border }} />
+              <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? 'transparent' : state !== 'todo' ? colors.teal : colors.border }} />
               <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: state === 'done' ? colors.teal : state === 'cur' ? colors.navy : colors.white, borderWidth: 1.5, borderColor: state === 'todo' ? colors.border : state === 'cur' ? colors.navy : colors.teal }}>
                 <Text style={{ color: state === 'todo' ? colors.faint : colors.white, fontSize: 11, fontWeight: '700' }}>{state === 'done' ? '✓' : i + 1}</Text>
               </View>
-              <View style={{ flex: 1, height: 2, backgroundColor: i === stages.length - 1 ? 'transparent' : i < curIdx ? colors.teal : colors.border }} />
+              <View style={{ flex: 1, height: 2, backgroundColor: i === stages.length - 1 ? 'transparent' : state === 'done' ? colors.teal : colors.border }} />
             </View>
             <Text style={{ color: state === 'cur' ? colors.navy : colors.muted, fontSize: 10, textAlign: 'center', fontWeight: state === 'cur' ? '700' : '400' }} numberOfLines={2}>{s.label}</Text>
           </View>
@@ -167,7 +180,8 @@ function ItemSheet({ turn, itemId, onClose }: { turn: Turn; itemId: string | nul
   const sheetTitle = item?.text ?? '';
   const lock = item ? lockReason(turn, item) : null;
   const mine = item ? canDoItem(role, item) : false;
-  const sampleKind = item?.proof === 'video' ? 'video' : 'photo';
+  const rule = item ? ruleOf(s.data.settings, turn, item) : { proof: 'none' as const, required: false };
+  const sampleKind = rule.proof === 'video' ? 'video' : 'photo';
 
   const complete = () => {
     if (!item) return;
@@ -182,7 +196,7 @@ function ItemSheet({ turn, itemId, onClose }: { turn: Turn; itemId: string | nul
         <>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
             <RolePill role={item.owner} />
-            <Pill label={PROOF_LABEL[item.proof]} tone="neutral" />
+            <Pill label={proofLabel(rule)} tone={rule.required && rule.proof !== 'none' ? 'progress' : 'neutral'} />
             {item.done ? <Pill label="Done" tone="done" /> : null}
           </View>
 
@@ -200,19 +214,19 @@ function ItemSheet({ turn, itemId, onClose }: { turn: Turn; itemId: string | nul
             </Card>
           ) : null}
 
-          {item.proof !== 'none' || item.media.length ? (
+          {rule.proof !== 'none' || item.media.length ? (
             <View style={{ gap: 8 }}>
               <Label>Proof ({item.media.length})</Label>
               <MediaStrip items={item.media} onRemove={!item.done && mine && !lock ? (mid) => s.removeItemMedia(turn.id, item.id, mid) : undefined} />
               {!item.done && mine && !lock ? <AddProof onAdd={(m) => s.addItemMedia(turn.id, item.id, m)} sample={sampleKind === 'video' ? 'Sample video' : 'Sample photo'} sampleKind={sampleKind} /> : null}
-              {!item.done && !item.media.length ? <Text style={{ color: colors.muted, fontSize: 12 }}>{PROOF_LABEL[item.proof]} before this task can be marked complete.</Text> : null}
+              {!item.done && !proofMet(item, rule) ? <Text style={{ color: colors.muted, fontSize: 12 }}>{rule.required ? `${proofLabel(rule)} before this task can be marked complete.` : `${proofLabel(rule)}. You can complete without it; that is logged in the audit trail.`}</Text> : null}
             </View>
           ) : null}
 
           {!item.done && mine && !lock ? (
             <>
               <TextInput value={note} onChangeText={setNote} placeholder="Add a note (optional)" placeholderTextColor={colors.faint} multiline style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 64, color: colors.navy, textAlignVertical: 'top' }} />
-              <Btn label="Mark complete" onPress={complete} disabled={!proofOk(item)} />
+              <Btn label={!proofMet(item, rule) && !rule.required && rule.proof !== 'none' ? 'Complete without proof' : 'Mark complete'} onPress={complete} disabled={!proofOk(item, rule)} />
             </>
           ) : null}
 
@@ -294,21 +308,30 @@ function ThreadTab({ turn }: { turn: Turn }) {
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<Role[]>([]);
   const [media, setMedia] = useState<import('../types').DraftMedia[]>([]);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [openComments, setOpenComments] = useState<string | null>(null);
+  const [openReceipts, setOpenReceipts] = useState<string | null>(null);
+  const [comment, setComment] = useState('');
   const roles: Role[] = ['maintenance', 'leasing', 'manager', 'assistant'];
-  // Latest time each person opened this thread, from the audit trail.
-  const lastView: Record<string, number> = {};
-  turn.audit.forEach((a) => { if (a.kind === 'view') lastView[a.by] = Math.max(lastView[a.by] ?? 0, a.at); });
-  const seenBy = (m: Message) => Object.keys(lastView).filter((u) => u !== m.by && lastView[u] >= m.at).map((u) => s.nameOf(u).split(' ')[0]);
+
+  // When each person last read this thread: thread views in the audit trail, plus their read marker.
+  const lastRead: Record<string, number> = {};
+  turn.audit.forEach((a) => { if (a.kind === 'view') lastRead[a.by] = Math.max(lastRead[a.by] ?? 0, a.at); });
+  Object.entries(s.data.reads).forEach(([k, v]) => { const [u, tid] = k.split(':'); if (tid === turn.id) lastRead[u] = Math.max(lastRead[u] ?? 0, v); });
+  const team = s.data.users.filter((u) => u.active && u.hash);
+  const recipients = (m: Message) => team.filter((u) => u.id !== m.by);
+  const readers = (m: Message) => recipients(m).filter((u) => (lastRead[u.id] ?? 0) >= m.at);
 
   const send = () => {
-    s.postMessage(turn.id, text, mentions, media);
-    setText('');
-    setMentions([]);
-    setMedia([]);
+    s.postMessage(turn.id, text, mentions, media, replyTo?.id);
+    setText(''); setMentions([]); setMedia([]); setReplyTo(null);
   };
+  const byId = (id?: string) => turn.messages.find((m) => m.id === id);
+  const first = (id: string) => s.nameOf(id).split(' ')[0];
 
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 12 }}>
+      <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>✓ sent · ✓✓ read by some · <Text style={{ color: colors.read }}>✓✓</Text> read by everyone</Text>
       {turn.messages.length === 0 ? <Empty title="No messages yet" body="Use the thread to coordinate. Tag a team so it lands in their action list." /> : null}
       {turn.messages.map((m) => {
         if (m.system) {
@@ -320,38 +343,96 @@ function ThreadTab({ turn }: { turn: Turn }) {
           );
         }
         const mine = m.by === s.me?.id;
+        const r = readers(m);
+        const all = recipients(m).length > 0 && r.length === recipients(m).length;
+        const quoted = byId(m.replyTo);
+        const likes = m.likes ?? [];
+        const iLiked = !!s.me && likes.includes(s.me.id);
+        const comments = m.comments ?? [];
         return (
-          <View key={m.id} style={{ flexDirection: mine ? 'row-reverse' : 'row', gap: 8, alignItems: 'flex-end' }}>
+          <View key={m.id} style={{ flexDirection: mine ? 'row-reverse' : 'row', gap: 8, alignItems: 'flex-start' }}>
             <Avatar name={s.nameOf(m.by)} size={30} />
-            <View style={{ maxWidth: '78%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
+            <View style={{ maxWidth: '80%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
               <Text style={{ color: colors.muted, fontSize: 11 }}>{s.nameOf(m.by)} · {timeAgo(m.at)}</Text>
               <View style={{ backgroundColor: mine ? colors.navy : colors.white, borderWidth: mine ? 0 : 1, borderColor: colors.border, borderRadius: 16, paddingHorizontal: 13, paddingVertical: 9, gap: 6 }}>
-                {m.mentions.length ? <Text style={{ color: mine ? '#9FD0D9' : colors.teal, fontSize: 12, fontWeight: '600' }}>{m.mentions.map((r) => '@' + ROLE_LABEL[r]).join(' ')}</Text> : null}
+                {quoted ? (
+                  <View style={{ borderLeftWidth: 3, borderLeftColor: colors.teal, backgroundColor: mine ? 'rgba(255,255,255,0.1)' : colors.tealSoft, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5 }}>
+                    <Text style={{ color: mine ? '#9FD0D9' : colors.teal, fontSize: 11, fontWeight: '700' }}>{quoted.system ? 'Update' : first(quoted.by)}</Text>
+                    <Text style={{ color: mine ? 'rgba(255,255,255,0.8)' : colors.muted, fontSize: 12 }} numberOfLines={2}>{quoted.text || 'Attachment'}</Text>
+                  </View>
+                ) : null}
+                {m.mentions.length ? <Text style={{ color: mine ? '#9FD0D9' : colors.teal, fontSize: 12, fontWeight: '600' }}>{m.mentions.map((x) => '@' + ROLE_LABEL[x]).join(' ')}</Text> : null}
                 {m.text ? <Text style={{ color: mine ? colors.white : colors.navy, fontSize: 14, lineHeight: 19 }}>{m.text}</Text> : null}
                 {m.media.length ? <MediaStrip items={m.media} size={64} /> : null}
+                {mine ? (
+                  <Pressable onPress={() => setOpenReceipts(openReceipts === m.id ? null : m.id)} hitSlop={8} style={{ alignSelf: 'flex-end' }}>
+                    <Text style={{ color: all ? '#7FD3E3' : 'rgba(255,255,255,0.6)', fontSize: 15, fontWeight: '700', letterSpacing: -3 }}>{r.length ? '✓✓' : '✓'}</Text>
+                  </Pressable>
+                ) : null}
               </View>
-              {seenBy(m).length ? <Text style={{ color: colors.faint, fontSize: 10 }}>Seen by {seenBy(m).join(', ')}</Text> : null}
+              {openReceipts === m.id ? (
+                <Text style={{ color: colors.muted, fontSize: 11 }}>
+                  {r.length ? `Read by ${r.map((u) => u.name.split(' ')[0]).join(', ')}` : 'Not read yet'}
+                  {recipients(m).length > r.length ? ` · not yet: ${recipients(m).filter((u) => !r.includes(u)).map((u) => u.name.split(' ')[0]).join(', ')}` : ''}
+                </Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+                <Pressable onPress={() => s.toggleLike(turn.id, m.id)} hitSlop={6}>
+                  <Text style={{ color: iLiked ? colors.teal : colors.muted, fontSize: 12, fontWeight: iLiked ? '700' : '500' }}>👍 {likes.length ? likes.length : 'Like'}</Text>
+                </Pressable>
+                <Pressable onPress={() => setReplyTo(m)} hitSlop={6}><Text style={{ color: colors.muted, fontSize: 12 }}>↩ Reply</Text></Pressable>
+                <Pressable onPress={() => { setOpenComments(openComments === m.id ? null : m.id); setComment(''); }} hitSlop={6}>
+                  <Text style={{ color: comments.length ? colors.teal : colors.muted, fontSize: 12 }}>💬 {comments.length ? `${comments.length} comment${comments.length > 1 ? 's' : ''}` : 'Comment'}</Text>
+                </Pressable>
+              </View>
+              {likes.length ? <Text style={{ color: colors.faint, fontSize: 10 }}>Liked by {likes.map(first).join(', ')}</Text> : null}
+              {openComments === m.id ? (
+                <View style={{ alignSelf: 'stretch', minWidth: 240, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 10, gap: 8 }}>
+                  {comments.map((c) => (
+                    <View key={c.id} style={{ flexDirection: 'row', gap: 8 }}>
+                      <Avatar name={s.nameOf(c.by)} size={22} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: colors.navy, fontSize: 13 }}><Text style={{ fontWeight: '700' }}>{first(c.by)} </Text>{c.text}</Text>
+                        <Text style={{ color: colors.faint, fontSize: 10 }}>{timeAgo(c.at)}</Text>
+                      </View>
+                    </View>
+                  ))}
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    <TextInput value={comment} onChangeText={setComment} placeholder="Write a comment…" placeholderTextColor={colors.faint} style={{ flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, color: colors.navy, fontSize: 13 }} />
+                    <Btn label="Post" small onPress={() => { s.commentOnMessage(turn.id, m.id, comment); setComment(''); }} disabled={!comment.trim()} />
+                  </View>
+                </View>
+              ) : null}
             </View>
           </View>
         );
       })}
 
       <Card style={{ gap: 10, marginTop: 6 }}>
+        {replyTo ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderLeftWidth: 3, borderLeftColor: colors.teal, backgroundColor: colors.tealSoft, borderRadius: 6, padding: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.teal, fontSize: 11, fontWeight: '700' }}>Replying to {first(replyTo.by)}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>{replyTo.text || 'Attachment'}</Text>
+            </View>
+            <Pressable onPress={() => setReplyTo(null)} hitSlop={8}><Text style={{ color: colors.muted }}>✕</Text></Pressable>
+          </View>
+        ) : null}
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-          {roles.map((r) => (
-            <Chip key={r} label={'@' + ROLE_LABEL[r]} on={mentions.includes(r)} onPress={() => setMentions(mentions.includes(r) ? mentions.filter((x) => x !== r) : [...mentions, r])} />
+          {roles.map((x) => (
+            <Chip key={x} label={'@' + ROLE_LABEL[x]} on={mentions.includes(x)} onPress={() => setMentions(mentions.includes(x) ? mentions.filter((y) => y !== x) : [...mentions, x])} />
           ))}
         </View>
-        <TextInput value={text} onChangeText={setText} placeholder="Message the team…" placeholderTextColor={colors.faint} multiline style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 60, color: colors.navy, textAlignVertical: 'top' }} />
+        <TextInput value={text} onChangeText={setText} placeholder={replyTo ? 'Write your reply…' : 'Message the team…'} placeholderTextColor={colors.faint} multiline style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 60, color: colors.navy, textAlignVertical: 'top' }} />
         {media.length ? <Text style={{ color: colors.teal, fontSize: 12 }}>{media.length} attachment{media.length > 1 ? 's' : ''} ready</Text> : null}
-        <AddProof onAdd={(m) => setMedia([...media, ...m])} />
-        <Btn label="Send" onPress={send} disabled={!text.trim() && media.length === 0} />
+        <AddProof onAdd={(x) => setMedia([...media, ...x])} />
+        <Btn label={replyTo ? 'Send reply' : 'Send'} onPress={send} disabled={!text.trim() && media.length === 0} />
       </Card>
     </View>
   );
 }
 
-// ── Audit trail (property manager + assistant property manager) ──
+// ── Audit trail (everyone on the team) ──
 function AuditTab({ turn }: { turn: Turn }) {
   const s = useStore();
   const [f, setF] = useState<'all' | 'view' | 'update'>('all');

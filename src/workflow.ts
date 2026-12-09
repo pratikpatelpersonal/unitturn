@@ -1,13 +1,21 @@
-import { Issue, Item, Proof, Role, Turn, TurnType } from './types';
+import { DEFAULT_SETTINGS } from './settings';
+import { Issue, Item, Proof, ProofRule, Role, Settings, Turn, TurnType } from './types';
+
+// The Property Manager's live settings, set by the store on every render so
+// completion and sign-off rules apply everywhere without threading settings through.
+let ACTIVE: Settings = DEFAULT_SETTINGS;
+export function setActiveSettings(s: Settings) { ACTIVE = s; }
+export const activeSettings = () => ACTIVE;
 
 // ─────────────────────────────────────────────────────────────────────────
 //  THE TURNIP CREW WORKFLOW
 //  A "turn" is one unit changing hands: a MOVE-OUT (make the unit ready) or
 //  a MOVE-IN (make sure the new resident gets a perfect first day).
-//  Each turn moves through ordered stages. Every task has an owner role and
-//  a proof rule (photo / video / either / none). Nothing is "done" without
-//  its proof, and resident-facing stages are gated until every issue is
-//  fixed AND verified by a second person.
+//  A turn is a set of stages, but tasks can be done in ANY order: people jump
+//  around as the unit allows. Every task has an owner role and a proof rule
+//  (photo / video / either / none) that the Property Manager can tune and mark
+//  as required or recommended. The final sign-off stage is gated until every
+//  issue is fixed AND verified by a second person.
 // ─────────────────────────────────────────────────────────────────────────
 
 export interface StageDef {
@@ -141,8 +149,15 @@ export function unverifiedIssues(turn: Turn): Issue[] {
   return turn.issues.filter((i) => i.status !== 'verified');
 }
 
+/** Tasks the Property Manager marked as needed for sign-off. */
+export function essentialItems(turn: Turn): Item[] {
+  return turn.items.filter((i) => ruleOf(ACTIVE, turn, i).essential !== false);
+}
+
+/** Complete = every task needed for sign-off is done (+ all issues verified, if the PM requires it). Optional tasks don't block. */
 export function isComplete(turn: Turn): boolean {
-  return currentStageKey(turn) === null && unverifiedIssues(turn).length === 0;
+  if (essentialItems(turn).some((i) => !i.done)) return false;
+  return !ACTIVE.signoff.requireIssuesVerified || unverifiedIssues(turn).length === 0;
 }
 
 export function progress(turn: Turn) {
@@ -153,34 +168,53 @@ export function progress(turn: Turn) {
 
 export function statusLabel(turn: Turn): string {
   if (isComplete(turn)) return DONE_LABEL[turn.type];
-  const cur = currentStageKey(turn);
+  const cur = STAGES[turn.type].find((s) => essentialItems(turn).some((i) => i.stage === s.key && !i.done))?.key;
   if (!cur) return 'Verify open issues';
   return stageDef(turn, cur).label;
 }
 
-/** Why a task can't be completed right now, or null if it can. */
+/** Why a task can't be completed right now, or null if it can. Tasks can be done in any order; only the final sign-off waits on issues. */
 export function lockReason(turn: Turn, item: Item): string | null {
   if (item.done) return null;
-  const stages = STAGES[turn.type];
-  const cur = currentStageKey(turn);
-  const idx = (k: string) => stages.findIndex((s) => s.key === k);
-  if (cur && idx(item.stage) > idx(cur)) return `Finish “${stageDef(turn, cur).label}” first`;
-  if (stageDef(turn, item.stage).gate) {
+  if (stageDef(turn, item.stage).gate && ACTIVE.signoff.requireIssuesVerified) {
     const n = unverifiedIssues(turn).length;
     if (n) return `Fix and verify ${n} open issue${n > 1 ? 's' : ''} first`;
   }
   return null;
 }
 
-export function proofOk(item: Item): boolean {
+/** Effective proof rule for a task: the Property Manager's override, else the workflow default (photo/video tasks are required). */
+export function ruleOf(settings: Settings, turn: Turn, item: Item): ProofRule {
+  const idx = turn.items.findIndex((i) => i.id === item.id);
+  return settings.proofRules[`${turn.type}:${idx}`] ?? { proof: item.proof, required: item.proof !== 'none', essential: true };
+}
+
+export function defaultRule(type: TurnType, idx: number): ProofRule {
+  const p = TEMPLATES[type][idx].proof;
+  return { proof: p, required: p !== 'none', essential: true };
+}
+
+/** True when the attached media satisfies the rule's photo/video type. */
+export function proofMet(item: Item, rule: ProofRule): boolean {
   const photos = item.media.filter((m) => m.kind === 'photo').length;
   const videos = item.media.filter((m) => m.kind === 'video').length;
-  switch (item.proof) {
+  switch (rule.proof) {
     case 'photo': return photos > 0;
     case 'video': return videos > 0;
     case 'either': return photos + videos > 0;
     default: return true;
   }
+}
+
+/** Can the task be completed? Only a *required* rule blocks completion. */
+export function proofOk(item: Item, rule: ProofRule): boolean {
+  return !rule.required || proofMet(item, rule);
+}
+
+export function proofLabel(rule: ProofRule): string {
+  if (rule.proof === 'none') return 'No proof needed';
+  const what = rule.proof === 'either' ? 'Photo or video' : rule.proof === 'photo' ? 'Photo' : 'Video';
+  return `${what} ${rule.required ? 'required' : 'recommended'}`;
 }
 
 export const PROOF_LABEL: Record<Proof, string> = {
@@ -197,6 +231,7 @@ export function canDoItem(role: Role, item: Item): boolean {
 export const canFix = (r: Role) => r === 'maintenance' || r === 'manager';
 export const canVerify = (r: Role) => r === 'leasing' || r === 'manager' || r === 'assistant';
 export const canStartTurn = (r: Role) => r === 'manager' || r === 'assistant' || r === 'leasing';
+/** The audit trail is for the Property Manager and Assistant PM (the database enforces the same rule). */
 export const canSeeAudit = (r: Role) => r === 'manager' || r === 'assistant';
 
 export function turnMedia(turn: Turn) {

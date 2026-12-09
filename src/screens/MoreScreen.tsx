@@ -56,10 +56,25 @@ export function MoreScreen({ nav }: { nav: Nav }) {
         <Card style={{ padding: 0 }}>
           {nav.startTour ? <><Row title="Guided tour" sub="Replay the walkthrough" onPress={() => nav.startTour!()} /><Divider /></> : null}
           <Row title="How the workflow works" sub="Stages, owners and proof rules" onPress={() => nav.push({ name: 'workflow' })} />
-          {s.role === 'manager' ? <><Divider /><Row title="Team & logins" sub={`${s.data.users.length} members`} onPress={() => nav.push({ name: 'team' })} /></> : null}
+          {s.role === 'manager' ? <><Divider /><Row title="Team & invites" sub={`${s.data.users.filter((u) => u.hash).length} joined · ${s.data.users.filter((u) => !u.hash && u.active).length} invited`} onPress={() => nav.push({ name: 'team' })} /></> : null}
           <Divider />
           <Row title="Change password" onPress={() => nav.push({ name: 'password' })} />
         </Card>
+
+        {s.me.role === 'manager' ? (
+          <>
+            <Label>Property manager settings</Label>
+            <Card style={{ padding: 0 }}>
+              <Row title="Task rules & sign-off" sub="What’s needed to sign off a unit, and which tasks need a photo or video" onPress={() => nav.push({ name: 'proofRules' })} />
+              <Divider />
+              <Row title="Completion reports" sub="Who gets the PDF when a move-in or move-out finishes" onPress={() => nav.push({ name: 'reportSettings' })} />
+              <Divider />
+              <Row title="Security & privacy" sub="Auto-lock, name masking, protection roadmap" onPress={() => nav.push({ name: 'security' })} />
+              <Divider />
+              <Row title="Storage & integrations" sub="SharePoint for media, Entrata (planned)" onPress={() => nav.push({ name: 'integrations' })} />
+            </Card>
+          </>
+        ) : null}
 
         {isMgr && !s.remote ? (
           <Btn
@@ -69,7 +84,7 @@ export function MoreScreen({ nav }: { nav: Nav }) {
           />
         ) : null}
         <Btn label="Sign out" kind="ghost" onPress={s.logout} />
-        <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>{s.remote ? `Turnip Crew · ${s.data.team?.name ?? ''}` : 'Turnip Crew · demo build'}</Text>
+        <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>{s.remote ? `Turnip Crew · ${s.data.settings.team.name || ''}` : 'Turnip Crew · demo build'}</Text>
       </Body>
     </Screen>
   );

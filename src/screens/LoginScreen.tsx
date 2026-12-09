@@ -2,50 +2,37 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store';
-import { colors, radius } from '../theme';
-import { Role, ROLES, ROLE_BLURB, ROLE_LABEL } from '../types';
-import { Btn, Field, Label, Wordmark } from '../ui';
+import { colors } from '../theme';
+import { Btn, Field, Segmented, Wordmark } from '../ui';
+
+type Mode = 'signin' | 'join' | 'start';
 
 export function LoginScreen() {
-  const { login, signUp, remote } = useStore();
+  const { login, acceptInvite, startTeam, lockNotice } = useStore();
   const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<Mode>('signin');
+  const [team, setTeam] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<Role | null>(null);
   const [email, setEmail] = useState('');
-  const [teamCode, setTeamCode] = useState('');
-  const [joinMode, setJoinMode] = useState<'new' | 'join'>('new');
-  const [teamName, setTeamName] = useState('');
-  const [notice, setNotice] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const switchMode = (m: 'signin' | 'signup') => {
-    setMode(m);
-    setError(null);
-  };
-
-  const submit = async (e = email, p = password) => {
+  const submit = async () => {
     setBusy(true);
     setError(null);
-    setNotice(null);
-    const starting = remote && joinMode === 'new';
-    const err = mode === 'signup'
-      ? await signUp({ name, email: e, password: p, role: starting ? 'manager' : (role ?? 'maintenance'), teamCode: starting ? undefined : teamCode, newTeam: starting ? teamName : undefined })
-      : await login(e, p);
+    const err = await (mode === 'join'
+      ? acceptInvite(email, code, password)
+      : mode === 'start'
+        ? startTeam({ team, name, email, password })
+        : login(email, password));
     setBusy(false);
-    if (err === 'PENDING') {
-      setMode('signin');
-      setPassword('');
-      setNotice('Profile created. Your property manager needs to approve it; then sign in here.');
-      return;
-    }
     if (err) setError(err);
   };
 
-  const signup = mode === 'signup';
+  const ready = !!email && !!password && (mode !== 'join' || !!code) && (mode !== 'start' || (!!team.trim() && !!name.trim()));
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.navy }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -58,72 +45,37 @@ export function LoginScreen() {
           <Text style={{ color: colors.teal, fontSize: 11, letterSpacing: 2.2, fontWeight: '700', marginTop: 6 }}>TEAM PORTAL</Text>
         </View>
 
-        <View style={{ flex: 1, backgroundColor: colors.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 24, gap: 18, paddingBottom: insets.bottom + 24 }}>
-          <Text style={{ color: colors.navy, fontSize: 24, fontWeight: '300' }}>{signup ? (remote && joinMode === 'new' ? 'Start your team' : 'Create your profile') : 'Sign in'}</Text>
-
-          {notice ? <Text style={{ color: colors.done, fontSize: 13, lineHeight: 18 }}>{notice}</Text> : null}
-          {signup ? <Field label="Full name" value={name} onChangeText={setName} placeholder="Jordan Lee" autoCapitalize="words" /> : null}
-          {signup && remote ? (
-            <View style={{ flexDirection: 'row', backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 3 }}>
-              {(['new', 'join'] as const).map((k) => (
-                <Pressable key={k} onPress={() => setJoinMode(k)} style={{ flex: 1, paddingVertical: 9, borderRadius: radius.sm, backgroundColor: joinMode === k ? colors.navy : 'transparent', alignItems: 'center' }}>
-                  <Text style={{ color: joinMode === k ? colors.white : colors.navy, fontSize: 13, fontWeight: '600' }}>{k === 'new' ? 'Start a new team' : 'Join my team'}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          {signup && remote && joinMode === 'new' ? (
-            <>
-              <Field label="Property or company name" value={teamName} onChangeText={setTeamName} placeholder="Oak Ridge Apartments" autoCapitalize="words" />
-              <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: -8 }}>You'll be the Property Manager. Add your crew from More → Team & logins, or share your team code.</Text>
-            </>
-          ) : null}
-          {signup && remote && joinMode === 'join' ? <Field label="Team code" value={teamCode} onChangeText={setTeamCode} placeholder="From your property manager" autoCapitalize="characters" autoCorrect={false} /> : null}
-
-          {signup && !(remote && joinMode === 'new') ? (
-            <View style={{ gap: 8 }}>
-              <Label>Your role</Label>
-              {ROLES.map((r) => {
-                const on = role === r;
-                return (
-                  <Pressable
-                    key={r}
-                    onPress={() => setRole(r)}
-                    style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 12, borderRadius: radius.md, borderWidth: 1.5, borderColor: on ? colors.navy : colors.border, backgroundColor: on ? colors.white : colors.white }}
-                  >
-                    <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: on ? colors.navy : colors.faint, alignItems: 'center', justifyContent: 'center' }}>
-                      {on ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.navy }} /> : null}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: colors.navy, fontSize: 15, fontWeight: on ? '700' : '400' }}>{ROLE_LABEL[r]}</Text>
-                      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 1, lineHeight: 16 }}>{ROLE_BLURB[r]}</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-
-          <Field
-            label="Work email"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            placeholder="you@company.com"
-            textContentType="username"
+        <View style={{ flex: 1, backgroundColor: colors.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 24, gap: 16, paddingBottom: insets.bottom + 24 }}>
+          <Segmented<Mode>
+            value={mode}
+            onChange={(m) => { setMode(m); setError(null); }}
+            options={[{ value: 'signin', label: 'Sign in' }, { value: 'join', label: 'Join with invite' }, { value: 'start', label: 'Start a team' }]}
           />
+          {lockNotice && mode === 'signin' ? (
+            <Text style={{ color: colors.progress, backgroundColor: colors.progressSoft, padding: 10, borderRadius: 8, fontSize: 13 }}>🔒 {lockNotice} Sign in again to continue.</Text>
+          ) : null}
+
+          {mode === 'join' ? (
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>Your property manager emailed you an invite code. Enter it with the email it was sent to and choose a password.</Text>
+          ) : null}
+          {mode === 'start' ? (
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>For property managers. You create the team, then invite your crew, leasing agents and assistant with their roles. Nobody can join without your invite.</Text>
+          ) : null}
+
+          {mode === 'start' ? <Field label="Team / property name" value={team} onChangeText={setTeam} placeholder="e.g. Oak Ridge Apartments" autoCapitalize="words" /> : null}
+          {mode === 'start' ? <Field label="Your full name" value={name} onChangeText={setName} placeholder="Jordan Lee" autoCapitalize="words" /> : null}
+          <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="you@company.com" textContentType="username" />
+          {mode === 'join' ? <Field label="Invite code" value={code} onChangeText={(v) => setCode(v.toUpperCase())} autoCapitalize="characters" autoCorrect={false} placeholder="ABCD-1234" /> : null}
           <View>
             <Field
-              label={signup ? 'Create a password' : 'Password'}
+              label={mode === 'signin' ? 'Password' : 'Choose a password'}
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!show}
               autoCapitalize="none"
-              placeholder={signup ? '8+ characters, letters and a number' : '••••••••'}
-              textContentType={signup ? 'newPassword' : 'password'}
-              onSubmitEditing={() => submit()}
+              placeholder={mode === 'signin' ? '••••••••' : '8+ characters, letters and a number'}
+              textContentType={mode === 'signin' ? 'password' : 'newPassword'}
+              onSubmitEditing={() => ready && submit()}
               error={error}
             />
             <Pressable onPress={() => setShow(!show)} style={{ position: 'absolute', right: 12, top: 31, padding: 4 }}>
@@ -131,22 +83,9 @@ export function LoginScreen() {
             </Pressable>
           </View>
 
-          <Btn
-            label={busy ? 'One moment…' : signup ? (remote && joinMode === 'new' ? 'Create team and start' : 'Create profile') : 'Sign in'}
-            onPress={() => submit()}
-            disabled={busy || !email || !password || (signup && (!name.trim() || (remote && joinMode === 'new' ? !teamName.trim() : !role || (remote && !teamCode.trim()))))}
-          />
+          <Btn label={busy ? 'One moment…' : mode === 'join' ? 'Join the team' : mode === 'start' ? 'Create team' : 'Sign in'} onPress={submit} disabled={busy || !ready} />
 
-          <Pressable onPress={() => switchMode(signup ? 'signin' : 'signup')} style={{ alignItems: 'center', padding: 4 }}>
-            <Text style={{ color: colors.teal, fontSize: 13, fontWeight: '600' }}>
-              {signup ? 'Already have a profile? Sign in' : 'New to the team? Create your profile'}
-            </Text>
-          </Pressable>
-
-
-          <Text style={{ color: colors.faint, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-            Forgot your password? Ask your property manager to set a new one.
-          </Text>
+          <Text style={{ color: colors.faint, fontSize: 12, textAlign: 'center', marginTop: 4 }}>Forgot your password? Ask your property manager to set a new one.</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

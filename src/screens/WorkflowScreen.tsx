@@ -7,11 +7,11 @@ import { PROOF_LABEL, STAGES, TEMPLATES, TYPE_LABEL } from '../workflow';
 
 const RULES = [
   ['Owned', 'Every task belongs to one role: maintenance crew, leasing agent or assistant property manager.'],
-  ['Proven', 'Tasks marked with a photo or video can’t be completed without it. Time and person are stamped automatically.'],
-  ['In order', 'Later stages stay locked until the current stage is done.'],
-  ['Closed out', 'Resident-facing stages stay locked until every issue is fixed (with an “after” photo) and verified by a second team.'],
+  ['Proven', 'Photo and video tasks are required by default; the Property Manager can change each task to required, recommended or none. Time and person are stamped automatically.'],
+  ['Any order', 'Tasks can be done in any order. The Property Manager decides what sign-off needs: which tasks are required and whether issues must be verified first.'],
+  ['Reported', 'When a unit is complete, a PDF report goes to the team by email.'],
   ['Talked through', 'Each unit has one shared thread. Tag a role and it lands in their action list.'],
-  ['On the record', 'Every unit keeps an audit trail of who viewed its thread and who changed anything, and when. Property managers and assistants can review it.'],
+  ['On the record', 'Every unit keeps an audit trail of who viewed its thread and who changed anything, and when. Everyone on the team can see it. Messages show read ticks.'],
 ];
 
 export function WorkflowScreen({ nav }: { nav: Nav }) {
@@ -39,7 +39,7 @@ export function WorkflowScreen({ nav }: { nav: Nav }) {
               {st.gate ? <Pill label="Locked until all issues are verified" tone="progress" /> : null}
               {tasks.map((t, k) => (
                 <Text key={k} style={{ color: colors.navy, fontSize: 13, lineHeight: 18 }}>
-                  · {t.text} <Text style={{ color: colors.faint }}>({t.proof === 'none' ? 'checkbox' : PROOF_LABEL[t.proof].replace(' required', '')})</Text>
+                  · {t.text} <Text style={{ color: colors.faint }}>({t.proof === 'none' ? 'checkbox' : PROOF_LABEL[t.proof].replace(' required', '') + ' by default'})</Text>
                 </Text>
               ))}
             </Card>

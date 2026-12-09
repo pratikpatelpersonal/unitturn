@@ -23,7 +23,7 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'Tasks, owners and proof',
-    body: 'Stages run in order and each task has an owner. Tap “Check under-sink plumbing…”, attach a sample photo, and mark it complete. Later stages stay locked.',
+    body: 'Tasks can be done in any order, so the crew jumps around as the unit allows. Each has an owner. Tap “Check under-sink plumbing…”, attach a sample photo, and mark it complete.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'turn', id: 't_c437', tab: 'checklist' }); },
   },
   {
@@ -38,17 +38,32 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'One thread per unit',
-    body: 'Teams talk in the unit’s thread. Tag @Maintenance or @Leasing and it shows up in their action list. Try sending a message.',
+    body: 'Chat like WhatsApp: ✓ sent, ✓✓ read, blue ✓✓ read by everyone (tap ticks to see who). Like, reply to quote a message, or comment under it. Tags land in that role’s action list.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'turn', id: 't_c437', tab: 'thread' }); },
   },
   {
     title: 'Audit trail',
-    body: 'Each unit keeps a record of who viewed its thread and who changed the record, with role and time. Open the Audit tab. Only property managers and assistants see it.',
+    body: 'Each unit keeps a record of who viewed its thread and who changed the record, with role and time. Open the Audit tab. Everyone on the team can see it.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'turn', id: 't_c437', tab: 'audit' }); },
   },
   {
+    title: 'Sign-off rules you control',
+    body: 'The Property Manager decides what a unit needs before sign-off: which tasks are required vs optional, whether issues must be verified, and per task whether a photo or video is required or just recommended.',
+    run: (n) => { n.goTab('more'); n.push({ name: 'proofRules' }); },
+  },
+  {
+    title: 'PDF report when a unit is done',
+    body: 'Unit A-122 is complete. Review the report, pick teammates, and email the PDF. Resident names stay out of the PDF by default. In this web demo nothing is actually sent.',
+    run: (n) => { n.goTab('turns'); n.push({ name: 'report', turnId: 't_a122' }); },
+  },
+  {
+    title: 'Security, storage and Entrata',
+    body: 'Auto-lock, name masking and the protection roadmap live here. Storage & integrations shows the SharePoint plan for photos and videos, and Entrata, which is planned for later.',
+    run: (n) => { n.goTab('more'); n.push({ name: 'security' }); },
+  },
+  {
     title: 'Logins and roles',
-    body: 'Use “Preview the app as” to see what each role sees. Team & logins lets the manager add people; anyone can also create their own profile from the sign-in screen.',
+    body: 'The Property Manager starts the team and invites each person with a role and designation; they get an email with a one-time code. Use “Preview the app as” to see what each role sees.',
     run: (n) => n.goTab('more'),
   },
 ];

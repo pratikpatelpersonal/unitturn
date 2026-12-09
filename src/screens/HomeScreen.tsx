@@ -2,11 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { daysFromToday, fmtDate, relDay, timeAgo } from '../format';
+import { residentName } from '../settings';
 import { useStore } from '../store';
 import { colors } from '../theme';
 import { Nav, Role, ROLE_LABEL } from '../types';
 import { Body, Card, Header, Label, Pill, RolePill, Screen, Segmented, Wordmark } from '../ui';
-import { canDoItem, canFix, canVerify, currentStageKey, isComplete, lockReason, progress, stageDef, TYPE_LABEL, unverifiedIssues } from '../workflow';
+import { canDoItem, canFix, canVerify, currentStageKey, isComplete, lockReason, progress, proofLabel, ruleOf, stageDef, TYPE_LABEL, unverifiedIssues } from '../workflow';
 
 interface Action { key: string; turnId: string; unit: string; text: string; sub: string; tab: 'checklist' | 'issues'; urgent?: boolean }
 
@@ -25,8 +26,8 @@ export function HomeScreen({ nav }: { nav: Nav }) {
   active.forEach((t) => {
     const cur = currentStageKey(t);
     t.items.forEach((it) => {
-      if (it.done || it.stage !== cur || !canDoItem(role, it) || lockReason(t, it)) return;
-      actions.push({ key: it.id, turnId: t.id, unit: t.unit, text: it.text, sub: `${TYPE_LABEL[t.type]} · ${it.proof === 'none' ? 'no proof needed' : it.proof + ' proof'}`, tab: 'checklist' });
+      if (it.done || !canDoItem(role, it) || lockReason(t, it)) return;
+      actions.push({ key: it.id, turnId: t.id, unit: t.unit, text: it.text, sub: `${TYPE_LABEL[t.type]} · ${proofLabel(ruleOf(data.settings, t, it)).toLowerCase()}`, tab: 'checklist' });
     });
     t.issues.forEach((i) => {
       const fix = canFix(role) && (i.status === 'open' || i.status === 'in_progress');
@@ -155,7 +156,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
             <Pressable key={t.id} onPress={() => nav.push({ name: 'turn', id: t.id })} style={({ pressed }) => ({ padding: 14, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.7 : 1 })}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.navy, fontSize: 15 }}>Unit {t.unit} · {TYPE_LABEL[t.type]}</Text>
-                <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDate(t.date)} · {t.person}</Text>
+                <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDate(t.date)} · {residentName(t.person, data.settings, me.role === 'manager')}</Text>
               </View>
               <Pill label={relDay(t.date)} tone={relDay(t.date) === 'Tomorrow' || relDay(t.date) === 'Today' ? 'progress' : 'neutral'} />
             </Pressable>

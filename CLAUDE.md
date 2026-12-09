@@ -20,7 +20,8 @@ Type-check: npx tsc --noEmit
 - src/ui.tsx: shared components (Dropdown, DatePickerSheet, Sheet, Segmented...)
 - src/Tour.tsx: guided walkthrough for the demo account
 - src/Intro.tsx: opening animation (chaos → one checklist → wordmark), skippable, plays on every launch
-- Login page has no demo shortcut. Self-serve sign-up: "Start a new team" (becomes its Property Manager) or "Join my team" with a team code (manager approves). Managers add members with temporary passwords and set passwords (no email resets).
+- Login page has no demo shortcut. Tabs: Sign in / Join with invite / Start a team. Teams are invite-only: the Property Manager invites a person (name, email, role, designation) and shares the one-time code; the person joins with email + code + a password. "Start a team" makes the person its Property Manager. Managers can also set passwords (no email resets).
+- From the 12-8-26 update (merged 2026-12-09): tasks in any order (gate stages can wait on verified issues), PM-set proof rules per task and sign-off rules (Settings), completion PDF reports with email/share, chat ticks/likes/replies/comments, auto-lock and 12-hour session, name masking. Settings live in `teams.settings`; reports in the turn doc.
 
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.
@@ -31,7 +32,7 @@ Type-check: npx tsc --noEmit
 Remove "Move-in welcome" stage (internal app, no resident messaging) and replace "Leasing walkthrough" with just the pre-move-in check. Open: does 72-hour follow-up stay? does move-out key-return stay with Assistant PM?
 
 ## Backend (live)
-- Supabase org `UnitTurn`, project `unitturn` (ref dzxmdlcnwsbzzmolwhzt, us-east-1). Migrations 0001–0003 applied. Edge functions: `sign-up` (public; creates confirmed accounts, no email) and `team-admin` (manager-only: create_member, set_password); source in supabase/functions/. Demo team "Demo Property" loaded (team code in the Team screen).
+- Supabase org `UnitTurn`, project `unitturn` (ref dzxmdlcnwsbzzmolwhzt, us-east-1). Migrations 0001–0003 applied; 0004 (invites, team settings, shared read receipts) written, NOT yet applied. Edge functions: `sign-up` (public; start a team, or accept an invite code) and `team-admin` (manager-only: invite, resend_invite, cancel_invite, create_member, set_password); the invite versions are NOT yet deployed; source in supabase/functions/. Demo team "Demo Property" loaded (team code in the Team screen).
 - .env holds the public URL + publishable key (safe to commit). Never commit the demo password.
 - Verified end-to-end: Ariff signs in, units load, messages save, audit appends, photo uploads to private storage and displays.
 

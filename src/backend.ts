@@ -2,7 +2,7 @@ import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
-import { AuditEntry, Media, Role, Turn, User } from './types';
+import { AuditEntry, Media, Role, Settings, Turn, User } from './types';
 
 /**
  * Backend connection (Supabase). Both values are public by design: the anon key only
@@ -42,7 +42,14 @@ const toAudit = (a: AuditRow): AuditEntry => ({
 });
 const withoutAudit = (t: Turn): Omit<Turn, 'audit'> => { const { audit: _a, ...rest } = t; return rest; };
 
-export interface TeamInfo { id: string; name: string; joinCode: string }
+export interface TeamInfo { id: string; name: string; joinCode: string; settings: Partial<Settings> }
+interface InviteRow { id: string; email: string; name: string; role: Role; title: string; code: string; invited_by: string | null; invited_at: string }
+/** Pending invites show in the team list as people who haven't joined yet (ids prefixed "inv:"). */
+export const INVITE_PREFIX = 'inv:';
+const inviteToUser = (i: InviteRow): User => ({
+  id: INVITE_PREFIX + i.id, name: i.name, email: i.email, role: i.role, title: i.title, active: true,
+  createdAt: Date.parse(i.invited_at), inviteCode: i.code, invitedAt: Date.parse(i.invited_at), invitedBy: i.invited_by ?? undefined,
+});
 
 // ── auth ──
 export async function currentProfile(): Promise<User | null> {
@@ -75,15 +82,31 @@ export async function signUp(u: { name: string; email: string; password: string;
   return r?.error ? { error: r.error } : { approved: !!r?.approved };
 }
 
-/** Manager-only: add a teammate with a temporary password, or set someone's password. */
+/** Manager-only: set someone's password, or cancel an invite. */
 export const teamAdmin = async (body: Record<string, unknown>): Promise<string | null> => {
   const r = await callFn('team-admin', body);
   return r?.error ?? null;
 };
 
+/** Manager-only: invite (or re-invite) a person; the server makes the one-time code. */
+export async function invite(body: { action: 'invite' | 'resend_invite'; name?: string; email?: string; role?: Role; title?: string; invite_id?: string }): Promise<{ error?: string; id?: string }> {
+  const r = await callFn('team-admin', body);
+  return r?.error ? { error: r.error } : { id: INVITE_PREFIX + r.id };
+}
+
+/** Invitee joins with the emailed code and chooses a password. */
+export async function acceptInvite(email: string, code: string, password: string): Promise<string | null> {
+  const r = await callFn('sign-up', { email, inviteCode: code, password });
+  return r?.error ?? null;
+}
+
+/** Property Manager saves the team's rules and settings. */
+export async function saveSettings(teamId: string, settings: Settings) {
+  const { error } = await sb!.from('teams').update({ settings, name: settings.team.name || undefined }).eq('id', teamId);
+  if (error) throw error;
+}
+
 export const signOut = () => sb?.auth.signOut();
-export const sendReset = (email: string) =>
-  sb!.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: 'https://unitturn.netlify.app' });
 
 export async function changePassword(email: string, current: string, next: string): Promise<string | null> {
   const { error: e1 } = await sb!.auth.signInWithPassword({ email, password: current });
@@ -99,20 +122,21 @@ export async function setNewPassword(next: string): Promise<string | null> {
 
 // ── data ──
 export async function loadTeam(): Promise<{ team: TeamInfo | null; users: User[]; turns: Turn[]; reads: Record<string, number> }> {
-  const [team, profiles, turns, audit, reads] = await Promise.all([
-    sb!.from('teams').select('id,name,join_code').maybeSingle(),
+  const [team, profiles, turns, audit, reads, invites] = await Promise.all([
+    sb!.from('teams').select('id,name,join_code,settings').maybeSingle(),
     sb!.from('profiles').select('*').order('created_at'),
     sb!.from('turns').select('id,team_id,doc,version').order('created_at', { ascending: false }),
     sb!.from('audit').select('*').order('at'),
     sb!.from('reads').select('*'),
+    sb!.from('invites').select('id,email,name,role,title,code,invited_by,invited_at').is('accepted_at', null).is('cancelled_at', null).order('invited_at'),
   ]);
   const byTurn: Record<string, AuditEntry[]> = {};
   for (const a of (audit.data ?? []) as AuditRow[]) (byTurn[a.turn_id] ??= []).push(toAudit(a));
   const r: Record<string, number> = {};
   for (const x of (reads.data ?? []) as { user_id: string; turn_id: string; at: string }[]) r[`${x.user_id}:${x.turn_id}`] = Date.parse(x.at);
   return {
-    team: team.data ? { id: team.data.id, name: team.data.name, joinCode: team.data.join_code } : null,
-    users: ((profiles.data ?? []) as ProfileRow[]).map(toUser),
+    team: team.data ? { id: team.data.id, name: team.data.name, joinCode: team.data.join_code, settings: { ...(team.data.settings ?? {}), team: { name: team.data.name } } } : null,
+    users: [...((profiles.data ?? []) as ProfileRow[]).map(toUser), ...((invites.data ?? []) as InviteRow[]).map(inviteToUser)],
     turns: ((turns.data ?? []) as TurnRow[]).map((t) => ({ ...t.doc, id: t.id, audit: byTurn[t.id] ?? [] })),
     reads: r,
   };
@@ -166,12 +190,15 @@ export const updateProfile = (id: string, patch: Partial<Pick<ProfileRow, 'appro
   sb!.from('profiles').update(patch).eq('id', id);
 
 /** Live updates: any change to this team's units, audit trail or people. */
-export function subscribe(teamId: string, on: { turn: (id: string) => void; people: () => void }) {
+export function subscribe(teamId: string, on: { turn: (id: string) => void; people: () => void; team: () => void }) {
   const ch = sb!
     .channel('team-' + teamId)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'turns', filter: `team_id=eq.${teamId}` }, (p: any) => on.turn((p.new?.id ?? p.old?.id) as string))
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit', filter: `team_id=eq.${teamId}` }, (p: any) => on.turn(p.new.turn_id as string))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `team_id=eq.${teamId}` }, () => on.people())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'invites', filter: `team_id=eq.${teamId}` }, () => on.people())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reads' }, () => on.people())
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'teams', filter: `id=eq.${teamId}` }, () => on.team())
     .subscribe();
   return () => { sb!.removeChannel(ch); };
 }

@@ -12,8 +12,8 @@ export const ROLES: Role[] = ['maintenance', 'leasing', 'manager', 'assistant'];
 export const ROLE_BLURB: Record<Role, string> = {
   maintenance: 'Repairs, make-ready work and move-in system checks.',
   leasing: 'Inspections, walkthroughs and verifying fixes.',
-  manager: 'Sees everything, manages logins, reviews the audit trail.',
-  assistant: 'Keys, parking and welcome tasks, starts turns, verifies fixes, reviews the audit trail.',
+  manager: 'Starts the team, invites people, sets the rules for sign-off and proof.',
+  assistant: 'Keys, parking and welcome tasks, starts turns, verifies fixes.',
 };
 
 export type TurnType = 'move_out' | 'move_in';
@@ -27,6 +27,10 @@ export interface User {
   title: string;
   salt?: string;
   hash?: string; // undefined = invite pending (no password set yet)
+  inviteCode?: string; // one-time code emailed by the property manager
+  invitedAt?: number;
+  invitedBy?: string;
+  joinedAt?: number;
   active: boolean;
   approved?: boolean; // backend mode: a manager must approve new sign-ups
   createdAt: number;
@@ -97,6 +101,9 @@ export interface Message {
   mentions: Role[];
   system?: boolean;
   media: Media[];
+  likes?: string[]; // user ids
+  replyTo?: string; // message id being quoted
+  comments?: Comment[]; // threaded comments under this message
 }
 
 export interface AuditEntry {
@@ -122,6 +129,40 @@ export interface Turn {
   issues: Issue[];
   messages: Message[];
   audit: AuditEntry[]; // unit-level audit trail: who viewed the thread, who changed the record
+  reports?: ReportLog[]; // completion reports sent or saved for this unit
+}
+
+/** Per-task proof rule. `required` = absolute (can't complete without it); otherwise recommended only. */
+export interface ProofRule { proof: Proof; required: boolean; /** Needed before the unit can be signed off. Default true. */ essential?: boolean }
+
+export interface Settings {
+  /** Overrides keyed `${turnType}:${taskIndex}`; anything missing uses the workflow default. */
+  proofRules: Record<string, ProofRule>;
+  report: {
+    recipientRoles: Role[]; // default "to" list: everyone active with these roles
+    extraEmails: string[];
+    includePhotos: boolean;
+    includeResident: boolean; // resident name in the PDF (off by default: data minimisation)
+    prompt: boolean; // nudge to send the report when a turn completes
+  };
+  security: {
+    autoLockMinutes: number; // 0 = never
+    maskResidents: boolean; // show initials instead of resident names (managers see full)
+  };
+  team: { name: string };
+  signoff: { requireIssuesVerified: boolean };
+  storage: { provider: 'device' | 'sharepoint'; site: string; library: string };
+  integrations: { entrata: { enabled: boolean; propertyId: string } };
+}
+
+export interface ReportLog {
+  id: string;
+  turnId: string;
+  at: number;
+  by: string;
+  to: string[]; // emails
+  method: 'mail' | 'share' | 'print' | 'demo';
+  hash: string; // SHA-256 of the report content, for integrity
 }
 
 export interface AppData {
@@ -129,6 +170,8 @@ export interface AppData {
   turns: Turn[];
   reads: Record<string, number>; // `${userId}:${turnId}` -> last read ts
   viewAs: Role | null;
+  settings: Settings;
+  reports: ReportLog[];
   version: number;
   team?: { id: string; name: string; joinCode: string } | null; // backend mode only
 }
@@ -142,8 +185,14 @@ export type Route =
   | { name: 'newTurn' }
   | { name: 'team' }
   | { name: 'addMember' }
+  | { name: 'invite'; userId: string }
   | { name: 'password' }
-  | { name: 'workflow' };
+  | { name: 'workflow' }
+  | { name: 'report'; turnId: string }
+  | { name: 'proofRules' }
+  | { name: 'reportSettings' }
+  | { name: 'security' }
+  | { name: 'integrations' };
 
 export interface Nav {
   push: (r: Route) => void;

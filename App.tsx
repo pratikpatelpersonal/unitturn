@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, Text, View } from 'react-native';
 import { TourCard } from './src/Tour';
 import { Intro } from './src/Intro';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +11,9 @@ import { IssueScreen, NewIssueScreen } from './src/screens/IssueScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MoreScreen } from './src/screens/MoreScreen';
 import { NewTurnScreen } from './src/screens/NewTurnScreen';
-import { AddMemberScreen, NewPasswordScreen, PasswordScreen, TeamScreen } from './src/screens/TeamScreens';
+import { ProofRulesScreen, ReportSettingsScreen, SecurityScreen, IntegrationsScreen } from './src/screens/SettingsScreens';
+import { ReportScreen } from './src/screens/ReportScreen';
+import { AddMemberScreen, InviteSentScreen, NewPasswordScreen, PasswordScreen, TeamScreen } from './src/screens/TeamScreens';
 import { TurnScreen } from './src/screens/TurnScreen';
 import { TurnsScreen } from './src/screens/TurnsScreen';
 import { WorkflowScreen } from './src/screens/WorkflowScreen';
@@ -19,6 +21,18 @@ import { StoreProvider, useStore } from './src/store';
 import { colors } from './src/theme';
 import { Nav, Route, Tab } from './src/types';
 import { Wordmark } from './src/ui';
+
+// react-native-web's Alert.alert does nothing; map it to the browser's dialogs so confirmations work on web.
+if (Platform.OS === 'web') {
+  (Alert as any).alert = (title: string, msg?: string, buttons?: { text?: string; style?: string; onPress?: () => void }[]) => {
+    const text = [title, msg].filter(Boolean).join('\n\n');
+    const go = (buttons ?? []).find((b) => b.style !== 'cancel');
+    try {
+      if ((buttons?.length ?? 0) > 1) { if (window.confirm(text)) go?.onPress?.(); }
+      else { window.alert(text); buttons?.[0]?.onPress?.(); }
+    } catch {}
+  };
+}
 
 const TABS: { key: Tab; label: string; glyph: string }[] = [
   { key: 'home', label: 'Today', glyph: '◉' },
@@ -35,6 +49,17 @@ function Shell() {
   const [tour, setTour] = useState<number | null>(null);
   const [intro, setIntro] = useState(true);
   const tourOffered = React.useRef(false);
+  const lastTouch = React.useRef(Date.now());
+  const lockMin = store.data.settings.security.autoLockMinutes;
+
+  // Auto-lock: sign out after N minutes without a touch.
+  useEffect(() => {
+    if (!store.me || !lockMin) return;
+    const iv = setInterval(() => {
+      if (Date.now() - lastTouch.current > lockMin * 60_000) store.lockNow(`Locked after ${lockMin} minutes of inactivity.`);
+    }, 15_000);
+    return () => clearInterval(iv);
+  }, [store.me, lockMin]);
 
   const pop = useCallback(() => setStack((s) => s.slice(0, -1)), []);
   const nav: Nav = {
@@ -69,7 +94,7 @@ function Shell() {
   }
   if (intro) return <Intro onDone={() => setIntro(false)} />;
   if (store.recovery) return <NewPasswordScreen />;
-  if (!store.me) return <LoginScreen />;
+  if (!store.me) { lastTouch.current = Date.now(); return <LoginScreen />; }
 
   const top = stack[stack.length - 1];
   const unreadTotal = store.data.turns.reduce((n, t) => n + store.unread(t.id), 0);
@@ -82,13 +107,19 @@ function Shell() {
       case 'newTurn': return <NewTurnScreen nav={nav} />;
       case 'team': return <TeamScreen nav={nav} />;
       case 'addMember': return <AddMemberScreen nav={nav} />;
+      case 'invite': return <InviteSentScreen key={r.userId} userId={r.userId} nav={nav} />;
       case 'password': return <PasswordScreen nav={nav} />;
       case 'workflow': return <WorkflowScreen nav={nav} />;
+      case 'report': return <ReportScreen turnId={r.turnId} nav={nav} />;
+      case 'proofRules': return <ProofRulesScreen nav={nav} />;
+      case 'reportSettings': return <ReportSettingsScreen nav={nav} />;
+      case 'security': return <SecurityScreen nav={nav} />;
+      case 'integrations': return <IntegrationsScreen nav={nav} />;
     }
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }} onTouchStart={() => { lastTouch.current = Date.now(); }}>
       <View style={{ flex: 1 }}>
         {top ? (
           renderRoute(top)

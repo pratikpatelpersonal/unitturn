@@ -1,12 +1,15 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { fmtDate, relDay } from '../format';
+import { residentName } from '../settings';
+import { useStore } from '../store';
 import { colors } from '../theme';
 import { Turn } from '../types';
 import { Card, Pill, Progress } from '../ui';
 import { isComplete, progress, statusLabel, TYPE_LABEL, unverifiedIssues } from '../workflow';
 
 export function TurnCard({ turn, onPress, unread = 0 }: { turn: Turn; onPress: () => void; unread?: number }) {
+  const st = useStore();
   const p = progress(turn);
   const done = isComplete(turn);
   const open = unverifiedIssues(turn).length;
@@ -18,7 +21,7 @@ export function TurnCard({ turn, onPress, unread = 0 }: { turn: Turn; onPress: (
         <Pill label={TYPE_LABEL[turn.type]} tone={turn.type === 'move_out' ? 'neutral' : 'teal'} />
       </View>
       <Text style={{ color: colors.muted, fontSize: 13 }}>
-        {turn.plan} · {turn.person}
+        {turn.plan} · {residentName(turn.person, st.data.settings, st.me?.role === 'manager')}
       </Text>
       <Progress pct={done ? 100 : p.pct} tone={done ? 'done' : 'teal'} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

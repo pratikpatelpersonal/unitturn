@@ -1,5 +1,5 @@
-// Manager-only team administration: add a member with a temporary password, or set a
-// member's password. Runs with the service key on the server; the caller must be an
+// Manager-only team administration: invite a person (one-time code), resend or cancel an
+// invite, add a member with a temporary password, or set a member's password. Runs with the service key on the server; the caller must be an
 // approved, active Property Manager, and can only touch people on their own team.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -47,6 +47,44 @@ Deno.serve(async (req) => {
       }).eq('id', data.user.id);
       if (e2) return reply(500, { error: e2.message });
       return reply(200, { id: data.user.id });
+    }
+
+    const makeCode = () => {
+      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const r = crypto.getRandomValues(new Uint8Array(8));
+      return Array.from(r, (n) => abc[n % abc.length]).join('');
+    };
+
+    if (body.action === 'invite') {
+      const name = String(body.name ?? '').trim().slice(0, 80);
+      const email = String(body.email ?? '').trim().toLowerCase();
+      const role = String(body.role ?? '');
+      const title = String(body.title ?? '').trim().slice(0, 80);
+      if (!name) return reply(400, { error: 'Enter a name.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, { error: 'Enter a valid email address.' });
+      if (!ROLES.includes(role)) return reply(400, { error: 'Choose a role.' });
+      const { data: existing } = await admin.from('profiles').select('id').ilike('email', email).maybeSingle();
+      if (existing) return reply(400, { error: 'That email already has a profile.' });
+      const { data: open } = await admin.from('invites').select('id').eq('team_id', me.team_id).ilike('email', email)
+        .is('accepted_at', null).is('cancelled_at', null).maybeSingle();
+      if (open) return reply(400, { error: 'That person already has an open invite. Resend it instead.' });
+      const code = makeCode();
+      const { data, error } = await admin.from('invites').insert({
+        team_id: me.team_id, email, name, role, title, code, invited_by: user.id,
+      }).select('id').single();
+      if (error) return reply(500, { error: error.message });
+      return reply(200, { id: data.id, code });
+    }
+
+    if (body.action === 'resend_invite' || body.action === 'cancel_invite') {
+      const { data: inv } = await admin.from('invites').select('id, team_id, accepted_at, cancelled_at').eq('id', body.invite_id).maybeSingle();
+      if (!inv || inv.team_id !== me.team_id || inv.accepted_at || inv.cancelled_at) return reply(404, { error: 'Invite not found.' });
+      const patch = body.action === 'cancel_invite'
+        ? { cancelled_at: new Date().toISOString() }
+        : { code: makeCode(), invited_at: new Date().toISOString(), invited_by: user.id };
+      const { error } = await admin.from('invites').update(patch).eq('id', inv.id);
+      if (error) return reply(500, { error: error.message });
+      return reply(200, { id: inv.id, code: (patch as { code?: string }).code });
     }
 
     if (body.action === 'set_password') {

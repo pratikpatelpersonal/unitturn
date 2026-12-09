@@ -5,15 +5,16 @@ import { buildSeed } from './seed';
 import * as api from './backend';
 import { remoteEnabled } from './backend';
 import { Platform } from 'react-native';
+import { clearSession, loadSession, saveSession } from './secure';
+import { mergeSettings } from './settings';
 import {
-  AppData, AuditEntry, DraftMedia, Issue, IssueStatus, Media, Message, Priority, Role, ROLES, ROLE_LABEL, Turn, TurnType, User,
+  AppData, AuditEntry, DraftMedia, Issue, IssueStatus, Media, Message, Priority, ProofRule, ReportLog, Role, ROLE_LABEL, Settings, Turn, TurnType, User,
 } from './types';
 import {
-  buildItems, canDoItem, canFix, canStartTurn, canVerify, currentStageKey, isComplete, lockReason, proofOk, stageDef, TYPE_LABEL, uid, DONE_LABEL,
+  buildItems, canDoItem, canFix, canStartTurn, canVerify, isComplete, lockReason, proofLabel, proofMet, proofOk, ruleOf, setActiveSettings, stageDone, STAGES, TYPE_LABEL, uid, DONE_LABEL,
 } from './workflow';
 
-const DATA_KEY = 'unitturn.data.v4';
-const SESSION_KEY = 'unitturn.session.v5';
+const DATA_KEY = 'unitturn.data.v5';
 
 type Result = string | null; // null = success, string = error message
 
@@ -26,7 +27,6 @@ interface Store {
   nameOf: (userId: string) => string;
   login: (email: string, password: string) => Promise<Result>;
   logout: () => void;
-  addUser: (u: { name: string; email: string; role: Role; title: string; password: string }) => Promise<Result>;
   setUserActive: (id: string, active: boolean) => void;
   setUserPassword: (id: string, password: string) => Promise<Result>;
   changePassword: (current: string, next: string) => Promise<Result>;
@@ -44,10 +44,26 @@ interface Store {
   addIssueMedia: (turnId: string, issueId: string, side: 'before' | 'after', media: DraftMedia[]) => void;
   issueAction: (turnId: string, issueId: string, action: 'start' | 'resolve' | 'verify' | 'reopen', note?: string) => Result;
   addComment: (turnId: string, issueId: string, text: string) => void;
-  postMessage: (turnId: string, text: string, mentions: Role[], media: DraftMedia[]) => void;
+  postMessage: (turnId: string, text: string, mentions: Role[], media: DraftMedia[], replyTo?: string) => void;
   recordView: (turnId: string) => void;
   markRead: (turnId: string) => void;
-  signUp: (u: { name: string; email: string; role: Role; password: string; teamCode?: string; newTeam?: string }) => Promise<Result>;
+  /** Property Manager only. */
+  updateSettings: (fn: (s: Settings) => Settings) => void;
+  setProofRule: (type: TurnType, idx: number, rule: ProofRule | null) => void;
+  logReport: (turnId: string, to: string[], method: ReportLog['method'], hash: string) => void;
+  /** Set when the session was locked for inactivity or expiry; shown on the sign-in screen. */
+  lockNotice: string | null;
+  lockNow: (reason: string) => void;
+  /** Property Manager creates the team and becomes its manager. */
+  startTeam: (t: { team: string; name: string; email: string; password: string }) => Promise<Result>;
+  /** Property Manager invites a person with a role + designation; returns the new (pending) user id. */
+  inviteUser: (u: { name: string; email: string; role: Role; title: string }) => Promise<{ error?: string; id?: string }>;
+  /** New one-time code for a pending invite; returns the (possibly new) pending user id. */
+  resendInvite: (userId: string) => Promise<{ error?: string; id?: string }>;
+  /** Invitee joins with the emailed code and sets their own password. */
+  acceptInvite: (email: string, code: string, password: string) => Promise<Result>;
+  toggleLike: (turnId: string, messageId: string) => void;
+  commentOnMessage: (turnId: string, messageId: string, text: string) => void;
   unread: (turnId: string) => number;
   /** true when connected to the shared backend (real accounts, shared data). */
   remote: boolean;
@@ -57,12 +73,11 @@ interface Store {
   /** opened from a password-reset email: the person must choose a new password */
   recovery: boolean;
   finishRecovery: (password: string) => Promise<Result>;
-  sendPasswordReset: (email: string) => Promise<Result>;
   approveUser: (id: string, approve: boolean) => void;
   refresh: () => Promise<void>;
 }
 
-const empty: AppData = { users: [], turns: [], reads: {}, viewAs: null, version: 1 };
+const empty: AppData = { users: [], turns: [], reads: {}, viewAs: null, settings: mergeSettings(), reports: [], version: 1 };
 const Ctx = createContext<Store>(null as unknown as Store);
 export const useStore = () => useContext(Ctx);
 
@@ -81,6 +96,14 @@ function replaceMediaUri(t: Turn, id: string, uri: string): Turn {
   };
 }
 
+/** Short, unambiguous one-time code (no 0/O/1/I). */
+function inviteCode(): string {
+  const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 8; i++) s += a[Math.floor(Math.random() * a.length)];
+  return s.slice(0, 4) + '-' + s.slice(4);
+}
+
 function sys(text: string, mentions: Role[] = []): Message {
   return { id: uid(), by: 'system', at: Date.now(), text, mentions, system: true, media: [] };
 }
@@ -95,6 +118,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const saveQueue = useRef(new Map<string, Promise<void>>());
   const [recovery, setRecovery] = useState(false);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
+  setActiveSettings(data.settings);
   const fail = (e: unknown) => setSyncError(e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : 'Could not save. Check your connection.');
 
   /** Load everything for the signed-in member's team (backend mode). */
@@ -105,7 +130,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!prof.active) { await api.signOut(); return 'This account has been deactivated. Contact your property manager.'; }
     const t = await api.loadTeam();
     if (!t.team) { await api.signOut(); return 'Your account is not linked to a team yet. Ask your property manager for the team code.'; }
-    setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team, viewAs: null }));
+    setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team, settings: mergeSettings(t.team!.settings), viewAs: null }));
     setMeId(prof.id);
     return null;
   }, []);
@@ -129,9 +154,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }, 250));
     };
     const reloadPeople = async () => {
-      try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (e) { fail(e); }
+      try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users, reads: t.reads })); } catch (e) { fail(e); }
     };
-    const off = api.subscribe(teamId, { turn: reloadTurn, people: reloadPeople });
+    const reloadTeam = async () => {
+      try { const t = await api.loadTeam(); if (t.team) setData((d) => ({ ...d, team: t.team, settings: mergeSettings(t.team!.settings) })); } catch (e) { fail(e); }
+    };
+    const off = api.subscribe(teamId, { turn: reloadTurn, people: reloadPeople, team: reloadTeam });
     return () => { off(); pending.forEach(clearTimeout); };
   }, [teamId, meId]);
 
@@ -140,7 +168,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       if (remoteEnabled) {
         api.sb!.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') setRecovery(true); });
-        try { if (await api.currentProfile()) await loadRemote(); } catch (e) { fail(e); }
+        try {
+          if (await api.currentProfile()) {
+            // Sessions expire after 12 hours (the marker lives in the phone's Keychain / Keystore).
+            if (await loadSession()) { const e = await loadRemote(); if (e) setLockNotice(e); }
+            else { await api.signOut(); setLockNotice('Your session expired.'); }
+          }
+        } catch (e) { fail(e); }
         setReady(true);
         return;
       }
@@ -150,18 +184,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (raw) loaded = JSON.parse(raw) as AppData;
       } catch {}
       if (!loaded) loaded = await buildSeed();
+      loaded = { ...loaded, settings: mergeSettings(loaded.settings), reports: [] };
       setData(loaded);
-      try {
-        const sid = await AsyncStorage.getItem(SESSION_KEY);
-        if (sid && loaded.users.some((u) => u.id === sid && u.active && u.hash)) setMeId(sid);
-      } catch {}
+      const sid = await loadSession();
+      if (sid && loaded.users.some((u) => u.id === sid && u.active && u.hash)) setMeId(sid);
       setReady(true);
     })();
   }, []);
 
-  // ── persist ──
+  // ── persist (local demo mode only; backend mode keeps nothing but the session on the device) ──
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || remoteEnabled) return;
     const t = setTimeout(() => {
       AsyncStorage.setItem(DATA_KEY, JSON.stringify(data)).catch(() => {});
     }, 300);
@@ -218,21 +251,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   /** Adds a system message when a stage finishes or the whole turn completes. */
   const withStageMessages = (before: Turn, after: Turn): Turn => {
     const msgs: Message[] = [];
-    const b = currentStageKey(before);
-    const a = currentStageKey(after);
-    if (b && b !== a) {
-      const label = stageDef(after, b).label;
-      msgs.push(sys(a ? `“${label}” complete. Now in “${stageDef(after, a).label}”.` : `“${label}” complete.`, a ? [stageDef(after, a).owner] : []));
-    }
+    STAGES[after.type].forEach((st) => {
+      if (!stageDone(before, st.key) && stageDone(after, st.key)) msgs.push(sys(`“${st.label}” complete.`, []));
+    });
     if (!isComplete(before) && isComplete(after)) {
-      msgs.push(sys(`Unit ${after.unit}: ${DONE_LABEL[after.type]}. Every task has proof on file.`, ['manager']));
+      msgs.push(sys(`Unit ${after.unit}: ${DONE_LABEL[after.type]}. Every task needed for sign-off is done. The completion report is ready to send.`, ['manager']));
     }
     return msgs.length ? { ...after, messages: [...after.messages, ...msgs] } : after;
   };
 
+  const view = useMemo(() => ({ ...data, reports: data.turns.flatMap((t) => t.reports ?? []) }), [data]);
   const store: Store = {
     ready,
-    data,
+    data: view,
     me,
     role,
     nameOf,
@@ -257,12 +288,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return loadRemote();
     },
 
-    async sendPasswordReset(email) {
-      if (!remoteEnabled) return 'Ask your property manager to reset your password.';
-      if (!validEmail(email)) return 'Enter your work email above first.';
-      const { error } = await api.sendReset(email);
-      return error ? error.message : null;
-    },
 
     approveUser(id, approve) {
       if (!remoteEnabled || role !== 'manager') return;
@@ -275,7 +300,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!validEmail(email)) return 'Enter a valid email address.';
         const e = await api.signIn(email, password);
         if (e) return e;
-        try { return await loadRemote(); } catch (err) { await api.signOut(); return err instanceof Error ? err.message : 'Could not load your team.'; }
+        try {
+          const r = await loadRemote();
+          if (!r) { setLockNotice(null); saveSession('remote'); }
+          return r;
+        } catch (err) { await api.signOut(); return err instanceof Error ? err.message : 'Could not load your team.'; }
       }
       const now = Date.now();
       if (attempts.current.until > now) {
@@ -297,80 +326,148 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (h !== user.hash) return fail();
       attempts.current = { n: 0, until: 0 };
       setMeId(user.id);
-      AsyncStorage.setItem(SESSION_KEY, user.id).catch(() => {});
+      setLockNotice(null);
+      saveSession(user.id);
       return null;
     },
 
     logout() {
       if (remoteEnabled) { api.signOut(); setData(empty); }
       setMeId(null);
-      AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
+      clearSession();
+      setLockNotice(null);
       setData((d) => ({ ...d, viewAs: null }));
     },
 
-    async signUp(u) {
+    lockNow(reason) {
+      if (remoteEnabled) { api.signOut(); setData(empty); }
+      setMeId(null);
+      clearSession();
+      setLockNotice(reason);
+      setData((d) => ({ ...d, viewAs: null }));
+    },
+    lockNotice,
+
+    async startTeam(u) {
+      if (!u.team.trim()) return 'Name your team or property.';
       if (!u.name.trim()) return 'Enter your name.';
       if (!validEmail(u.email)) return 'Enter a valid email address.';
-      if (!u.newTeam && !ROLES.includes(u.role)) return 'Choose your role.';
-      if (!remoteEnabled && dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has a profile. Sign in instead.';
       const pwErr = validatePassword(u.password);
       if (pwErr) return pwErr;
       if (remoteEnabled) {
-        if (!u.newTeam?.trim() && !u.teamCode?.trim()) return 'Enter the team code from your property manager.';
-        const r = await api.signUp({ name: u.name, email: u.email, password: u.password, role: u.role, teamCode: u.teamCode, newTeam: u.newTeam });
+        const r = await api.signUp({ name: u.name, email: u.email, password: u.password, role: 'manager', newTeam: u.team });
         if (r.error) return r.error;
-        if (!r.approved) return 'PENDING'; // joined a team: wait for the manager to approve
         const e = await api.signIn(u.email, u.password);
         if (e) return e;
-        return loadRemote();
+        const l = await loadRemote();
+        if (!l) { setLockNotice(null); saveSession('remote'); }
+        return l;
       }
       const salt = newSalt();
       const hash = await hashPassword(u.password, salt);
       const user: User = {
-        id: 'u_' + uid(), name: u.name.trim(), email: u.email.trim().toLowerCase(), role: u.role, title: ROLE_LABEL[u.role],
-        salt, hash, active: true, createdAt: Date.now(),
+        id: 'u_' + uid(), name: u.name.trim(), email: u.email.trim().toLowerCase(), role: 'manager', title: ROLE_LABEL.manager,
+        salt, hash, active: true, createdAt: Date.now(), joinedAt: Date.now(),
       };
-      setData((d) => ({ ...d, users: [...d.users, user], viewAs: null }));
+      setData({ users: [user], turns: [], reads: {}, viewAs: null, reports: [], version: 2, settings: { ...mergeSettings(), team: { name: u.team.trim() } } });
       setMeId(user.id);
-      AsyncStorage.setItem(SESSION_KEY, user.id).catch(() => {});
+      setLockNotice(null);
+      saveSession(user.id);
       return null;
     },
 
-    async addUser(u) {
-      if (role !== 'manager') return 'Only the property manager can add team members.';
+    async inviteUser(u) {
+      if (me?.role !== 'manager') return { error: 'Only the property manager can invite people.' };
+      if (!u.name.trim()) return { error: 'Enter a name.' };
+      if (!validEmail(u.email)) return { error: 'Enter a valid email address.' };
+      if (dataRef.current.users.some((x) => x.active && x.email.toLowerCase() === u.email.trim().toLowerCase())) return { error: 'That email is already on the team.' };
+      const title = u.title.trim() || ROLE_LABEL[u.role];
       if (remoteEnabled) {
-        if (!validEmail(u.email)) return 'Enter a valid email address.';
-        const pwErr = validatePassword(u.password);
-        if (pwErr) return pwErr;
-        const e = await api.teamAdmin({ action: 'create_member', ...u });
-        if (e) return e;
-        try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (err) { fail(err); }
-        return null;
+        const r = await api.invite({ action: 'invite', name: u.name.trim(), email: u.email.trim().toLowerCase(), role: u.role, title });
+        if (r.error) return r;
+        try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (e) { fail(e); }
+        return r;
       }
-      if (!u.name.trim()) return 'Enter a name.';
-      if (!validEmail(u.email)) return 'Enter a valid email address.';
-      if (dataRef.current.users.some((x) => x.email.toLowerCase() === u.email.trim().toLowerCase())) return 'That email already has an account.';
-      const pwErr = validatePassword(u.password);
-      if (pwErr) return pwErr;
-      const salt = newSalt();
-      const hash = await hashPassword(u.password, salt);
       const user: User = {
-        id: 'u_' + uid(),
-        name: u.name.trim(),
-        email: u.email.trim().toLowerCase(),
-        role: u.role,
-        title: u.title.trim() || ROLE_LABEL[u.role],
-        salt,
-        hash,
-        active: true,
-        createdAt: Date.now(),
+        id: 'u_' + uid(), name: u.name.trim(), email: u.email.trim().toLowerCase(), role: u.role, title,
+        active: true, createdAt: Date.now(), inviteCode: inviteCode(), invitedAt: Date.now(), invitedBy: me.id,
       };
       setData((d) => ({ ...d, users: [...d.users, user] }));
+      return { id: user.id };
+    },
+
+    async resendInvite(userId) {
+      if (me?.role !== 'manager') return { error: 'Only the property manager can invite people.' };
+      if (remoteEnabled) {
+        if (!userId.startsWith(api.INVITE_PREFIX)) return { error: 'That person has already joined.' };
+        const r = await api.invite({ action: 'resend_invite', invite_id: userId.slice(api.INVITE_PREFIX.length) });
+        if (r.error) return r;
+        try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (e) { fail(e); }
+        return r;
+      }
+      setData((d) => ({ ...d, users: d.users.map((x) => (x.id === userId && !x.hash ? { ...x, inviteCode: inviteCode(), invitedAt: Date.now(), invitedBy: me.id } : x)) }));
+      return { id: userId };
+    },
+
+    async acceptInvite(email, code, password) {
+      if (!validEmail(email)) return 'Enter the email the invite was sent to.';
+      const pwErr = validatePassword(password);
+      if (pwErr) return pwErr;
+      if (remoteEnabled) {
+        const e = await api.acceptInvite(email, code.trim().toUpperCase(), password);
+        if (e) return e;
+        const e2 = await api.signIn(email, password);
+        if (e2) return e2;
+        const l = await loadRemote();
+        if (!l) { setLockNotice(null); saveSession('remote'); }
+        return l;
+      }
+      const user = dataRef.current.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
+      if (!user || user.hash || !user.inviteCode || user.inviteCode !== code.trim().toUpperCase()) return 'That email and invite code don’t match. Check the invite email or ask your property manager to resend it.';
+      if (!user.active) return 'This invite was cancelled. Contact your property manager.';
+      const salt = newSalt();
+      const hash = await hashPassword(password, salt);
+      setData((d) => ({ ...d, users: d.users.map((x) => (x.id === user.id ? { ...x, salt, hash, inviteCode: undefined, joinedAt: Date.now() } : x)) }));
+      setMeId(user.id);
+      setLockNotice(null);
+      saveSession(user.id);
       return null;
+    },
+
+    updateSettings(fn) {
+      if (me?.role !== 'manager') return;
+      const next = fn(dataRef.current.settings);
+      setData((d) => ({ ...d, settings: next }));
+      const team = dataRef.current.team?.id;
+      if (remoteEnabled && team) api.saveSettings(team, next).catch(fail);
+    },
+
+    setProofRule(type, idx, rule) {
+      store.updateSettings((st) => {
+        const proofRules = { ...st.proofRules };
+        if (rule) proofRules[`${type}:${idx}`] = rule; else delete proofRules[`${type}:${idx}`];
+        return { ...st, proofRules };
+      });
+    },
+
+    logReport(turnId, to, method, hash) {
+      if (!me) return;
+      const entry: ReportLog = { id: uid(), turnId, at: Date.now(), by: me.id, to, method, hash };
+      mapTurn(turnId, (t) => ({
+        ...t,
+        reports: [...(t.reports ?? []), entry],
+        audit: [...t.audit, aud('update', method === 'print' ? 'Saved completion report PDF' : 'Sent completion report', `${to.length} recipient${to.length === 1 ? '' : 's'} · SHA-256 ${hash.slice(0, 12)}`)],
+      }));
     },
 
     setUserActive(id, active) {
       if (id === meId) return;
+      if (remoteEnabled && id.startsWith(api.INVITE_PREFIX)) {
+        // Cancelling a pending invite.
+        setData((d) => ({ ...d, users: d.users.filter((u) => u.id !== id) }));
+        api.teamAdmin({ action: 'cancel_invite', invite_id: id.slice(api.INVITE_PREFIX.length) }).then((e) => e && fail(new Error(e)));
+        return;
+      }
       setData((d) => ({ ...d, users: d.users.map((u) => (u.id === id ? { ...u, active } : u)) }));
       if (remoteEnabled) api.updateProfile(id, { active }).then(({ error }) => error && fail(error));
     },
@@ -472,12 +569,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!canDoItem(role, item)) return `This task belongs to ${ROLE_LABEL[item.owner]}.`;
       const lock = lockReason(turn, item);
       if (lock) return lock + '.';
-      if (!proofOk(item)) return item.proof === 'video' ? 'Attach a video as proof first.' : item.proof === 'photo' ? 'Attach a photo as proof first.' : 'Attach a photo or video as proof first.';
+      const rule = ruleOf(dataRef.current.settings, turn, item);
+      if (!proofOk(item, rule)) return rule.proof === 'video' ? 'Attach a video as proof first.' : rule.proof === 'photo' ? 'Attach a photo as proof first.' : 'Attach a photo or video as proof first.';
+      const skipped = rule.proof !== 'none' && !proofMet(item, rule);
       mapTurn(turnId, (t) => {
         const next: Turn = {
           ...t,
           items: t.items.map((i) => (i.id === itemId ? { ...i, done: true, doneBy: me.id, doneAs: role, doneAt: Date.now(), note: note?.trim() || undefined } : i)),
-          audit: [...t.audit, aud('update', 'Completed task', item.text)],
+          audit: [...t.audit, aud('update', 'Completed task', skipped ? `${item.text} (without ${proofLabel(rule).toLowerCase()})` : item.text)],
         };
         return withStageMessages(t, next);
       });
@@ -601,13 +700,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }));
     },
 
-    postMessage(turnId, text, mentions, media) {
+    postMessage(turnId, text, mentions, media, replyTo) {
       if (!me || (!text.trim() && media.length === 0)) return;
-      const m: Message = { id: uid(), by: me.id, at: Date.now(), text: text.trim(), mentions, media: stampMedia(media, me.id) };
+      const m: Message = { id: uid(), by: me.id, at: Date.now(), text: text.trim(), mentions, media: stampMedia(media, me.id), replyTo };
       setTimeout(() => uploadMedia(turnId, m.media), 0);
-      mapTurn(turnId, (t) => ({ ...t, messages: [...t.messages, m], audit: [...t.audit, aud('update', 'Posted a message', (text.trim() || 'Attachment').slice(0, 70))] }));
+      mapTurn(turnId, (t) => ({ ...t, messages: [...t.messages, m], audit: [...t.audit, aud('update', replyTo ? 'Replied to a message' : 'Posted a message', (text.trim() || 'Attachment').slice(0, 70))] }));
       setData((d) => ({ ...d, reads: { ...d.reads, [`${me.id}:${turnId}`]: Date.now() } }));
       if (remoteEnabled) api.markRead(me.id, turnId).then(({ error }) => error && fail(error));
+    },
+
+    toggleLike(turnId, messageId) {
+      if (!me) return;
+      mapTurn(turnId, (t) => {
+        const msg = t.messages.find((m) => m.id === messageId);
+        if (!msg) return t;
+        const liked = (msg.likes ?? []).includes(me.id);
+        return {
+          ...t,
+          messages: t.messages.map((m) => (m.id === messageId ? { ...m, likes: liked ? (m.likes ?? []).filter((x) => x !== me.id) : [...(m.likes ?? []), me.id] } : m)),
+          audit: [...t.audit, aud('update', liked ? 'Removed a like' : 'Liked a message', msg.text.slice(0, 60))],
+        };
+      });
+    },
+
+    commentOnMessage(turnId, messageId, text) {
+      if (!me || !text.trim()) return;
+      const c = { id: uid(), by: me.id, at: Date.now(), text: text.trim() };
+      mapTurn(turnId, (t) => ({
+        ...t,
+        messages: t.messages.map((m) => (m.id === messageId ? { ...m, comments: [...(m.comments ?? []), c] } : m)),
+        audit: [...t.audit, aud('update', 'Commented on a message', text.trim().slice(0, 70))],
+      }));
     },
 
     recordView(turnId) {

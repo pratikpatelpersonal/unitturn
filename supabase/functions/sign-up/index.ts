@@ -1,7 +1,8 @@
-// Public sign-up: creates the account already confirmed (no email round-trip), so people
-// can start using Turnip Crew right away. Either starts a new team (becomes its Property
-// Manager) or joins an existing team with its code (waits for the manager's approval).
-// Team membership and approval are decided by the database trigger, not by this function.
+// Public sign-up: creates the account already confirmed (no email round-trip).
+// Two paths only (teams are invite-only):
+//  - start a new team: the person becomes its Property Manager (decided by the database trigger);
+//  - accept an invite: email + one-time code from the Property Manager; the person joins that
+//    team with the role and designation the manager chose, already approved.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const cors = {
@@ -11,38 +12,49 @@ const cors = {
 };
 const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
-const ROLES = ['maintenance', 'leasing', 'manager', 'assistant'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
   try {
     const b = await req.json();
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    const okPw = (p: string) => p.length >= 8 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
+
+    if (b.inviteCode) {
+      const email = String(b.email ?? '').trim().toLowerCase();
+      const code = String(b.inviteCode ?? '').trim().toUpperCase();
+      const password = String(b.password ?? '');
+      if (!okPw(password)) return reply(400, { error: 'Use 8+ characters with at least one letter and one number.' });
+      const { data: inv } = await admin.from('invites').select('id, team_id, name, role, title, email')
+        .ilike('email', email).eq('code', code).is('accepted_at', null).is('cancelled_at', null).maybeSingle();
+      if (!inv) return reply(400, { error: 'That email and invite code do not match an open invite. Ask your property manager to resend it.' });
+      const { data, error } = await admin.auth.admin.createUser({
+        email, password, email_confirm: true, user_metadata: { name: inv.name, role: inv.role, title: inv.title },
+      });
+      if (error) return reply(400, { error: /registered|exists/i.test(error.message) ? 'That email already has a profile. Sign in instead.' : error.message });
+      const { error: e2 } = await admin.from('profiles').update({
+        team_id: inv.team_id, approved: true, active: true, role: inv.role, name: inv.name, title: inv.title,
+      }).eq('id', data.user.id);
+      if (e2) return reply(500, { error: e2.message });
+      await admin.from('invites').update({ accepted_at: new Date().toISOString() }).eq('id', inv.id);
+      return reply(200, { ok: true, approved: true });
+    }
+
     const name = String(b.name ?? '').trim().slice(0, 80);
     const email = String(b.email ?? '').trim().toLowerCase();
     const password = String(b.password ?? '');
-    const role = String(b.role ?? 'maintenance');
     const newTeam = String(b.newTeam ?? '').trim().slice(0, 80);
-    const teamCode = String(b.teamCode ?? '').trim().toUpperCase();
     if (!name) return reply(400, { error: 'Enter your name.' });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, { error: 'Enter a valid email address.' });
-    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-      return reply(400, { error: 'Use 8+ characters with at least one letter and one number.' });
-    }
-    if (!newTeam && !ROLES.includes(role)) return reply(400, { error: 'Choose your role.' });
-    if (!newTeam && !teamCode) return reply(400, { error: 'Enter the team code from your property manager, or start a new team.' });
-
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-    if (!newTeam) {
-      const { data: t } = await admin.from('teams').select('id').eq('join_code', teamCode).maybeSingle();
-      if (!t) return reply(400, { error: 'That team code was not found. Check it with your property manager.' });
-    }
-    const meta = newTeam ? { name, role: 'manager', new_team: newTeam } : { name, role, team_code: teamCode };
+    if (!okPw(password)) return reply(400, { error: 'Use 8+ characters with at least one letter and one number.' });
+    if (!newTeam) return reply(400, { error: 'Teams are invite-only. Ask your property manager for an invite, or start a new team.' });
+    const meta = { name, role: 'manager', new_team: newTeam };
     const { error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: meta });
     if (error) {
       return reply(400, { error: /registered|exists/i.test(error.message) ? 'That email already has a profile. Sign in instead.' : error.message });
     }
-    return reply(200, { ok: true, approved: !!newTeam });
+    return reply(200, { ok: true, approved: true });
   } catch (e) {
     return reply(500, { error: e instanceof Error ? e.message : 'Server error' });
   }
