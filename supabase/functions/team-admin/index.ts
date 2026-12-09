@@ -52,7 +52,8 @@ Deno.serve(async (req) => {
     const makeCode = () => {
       const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const r = crypto.getRandomValues(new Uint8Array(8));
-      return Array.from(r, (n) => abc[n % abc.length]).join('');
+      const s = Array.from(r, (n) => abc[n % abc.length]).join('');
+      return `${s.slice(0, 4)}-${s.slice(4)}`;
     };
 
     if (body.action === 'invite') {

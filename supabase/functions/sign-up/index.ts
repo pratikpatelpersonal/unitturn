@@ -23,7 +23,8 @@ Deno.serve(async (req) => {
 
     if (b.inviteCode) {
       const email = String(b.email ?? '').trim().toLowerCase();
-      const code = String(b.inviteCode ?? '').trim().toUpperCase();
+      const raw = String(b.inviteCode ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const code = raw.length === 8 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
       const password = String(b.password ?? '');
       if (!okPw(password)) return reply(400, { error: 'Use 8+ characters with at least one letter and one number.' });
       const { data: inv } = await admin.from('invites').select('id, team_id, name, role, title, email')
