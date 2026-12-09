@@ -11,7 +11,7 @@ export const colors = {
   border: '#E1E8EC',
   text: '#17324D',
   muted: '#6A7E8C',
-  faint: '#9AABB6',
+  faint: '#8798A6',
   white: '#FFFFFF',
   open: '#B5483F',
   openSoft: '#F8E9E7',

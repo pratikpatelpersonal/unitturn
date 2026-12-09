@@ -64,7 +64,7 @@ export function TeamScreen({ nav }: { nav: Nav }) {
               </>
             ) : (
               <>
-                <Field label="Reset password" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={err} />
+                <Field label="Reset password" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" autoComplete="off" textContentType="none" placeholder="8+ characters, letters and a number" error={err} />
                 <Btn label="Save new password" onPress={savePw} disabled={!pw} />
                 {sel.id !== s.me?.id ? <Btn label={sel.active ? 'Deactivate account' : 'Reactivate account'} kind="secondary" onPress={() => { s.setUserActive(sel.id, !sel.active); setSel(null); }} /> : null}
               </>
@@ -165,8 +165,8 @@ export function PasswordScreen({ nav }: { nav: Nav }) {
     <Screen>
       <Header title="Change password" onBack={nav.pop} />
       <Body>
-        <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry autoCapitalize="none" />
-        <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={error} />
+        <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry autoCapitalize="none" autoComplete="current-password" textContentType="password" />
+        <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoCapitalize="none" autoComplete="new-password" textContentType="newPassword" placeholder="8+ characters, letters and a number" error={error} />
         <Btn label="Update password" onPress={submit} disabled={!cur || !next} />
       </Body>
     </Screen>
@@ -183,7 +183,7 @@ export function NewPasswordScreen() {
     <Screen>
       <Header title="Choose a new password" />
       <Body>
-        <Field label="New password" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" placeholder="8+ characters, letters and a number" error={error} />
+        <Field label="New password" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" autoComplete="new-password" textContentType="newPassword" placeholder="8+ characters, letters and a number" error={error} />
         <Btn label={busy ? 'One moment…' : 'Save and sign in'} disabled={!pw || busy} onPress={async () => { setBusy(true); const e = await s.finishRecovery(pw); setBusy(false); if (e) setError(e); }} />
       </Body>
     </Screen>

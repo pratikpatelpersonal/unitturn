@@ -15,15 +15,18 @@ export async function saveSession(userId: string): Promise<void> {
   const v = `${userId}|${Date.now() + SESSION_HOURS * 3600_000}`;
   try {
     const ss = await native();
-    if (ss) await ss.setItemAsync(KEY, v);
-    else await AsyncStorage.setItem(KEY, v);
+    if (ss) { await ss.setItemAsync(KEY, v); return; }
   } catch {}
+  // Keychain/Keystore unavailable (rare: no device lock, keystore error): keep the marker in app storage.
+  try { await AsyncStorage.setItem(KEY, v); } catch {}
 }
 
 export async function loadSession(): Promise<string | null> {
   try {
     const ss = await native();
-    const raw = ss ? await ss.getItemAsync(KEY) : await AsyncStorage.getItem(KEY);
+    let raw: string | null = null;
+    if (ss) { try { raw = await ss.getItemAsync(KEY); } catch {} }
+    if (!raw) raw = await AsyncStorage.getItem(KEY);
     if (!raw) return null;
     const [id, exp] = raw.split('|');
     return Number(exp) > Date.now() ? id : null;
@@ -33,9 +36,6 @@ export async function loadSession(): Promise<string | null> {
 }
 
 export async function clearSession(): Promise<void> {
-  try {
-    const ss = await native();
-    if (ss) await ss.deleteItemAsync(KEY);
-    else await AsyncStorage.removeItem(KEY);
-  } catch {}
+  try { const ss = await native(); if (ss) await ss.deleteItemAsync(KEY); } catch {}
+  try { await AsyncStorage.removeItem(KEY); } catch {}
 }

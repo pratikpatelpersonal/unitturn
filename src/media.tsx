@@ -11,6 +11,25 @@ import { useStore } from './store';
 import { colors, radius } from './theme';
 import { DraftMedia, Media } from './types';
 
+/**
+ * Full-screen container for the viewer. Phones use a Modal. On the web a Modal mounted at the root
+ * ends up *behind* sheets opened later (same z-index, earlier in the DOM), so the web version is a
+ * fixed overlay above everything, closed with Escape.
+ */
+function Overlay({ visible, onRequestClose, children }: { visible: boolean; onRequestClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onRequestClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visible, onRequestClose]);
+  if (Platform.OS === 'web') {
+    if (!visible) return null;
+    return <View style={{ position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0, zIndex: 100000 } as any}>{children}</View>;
+  }
+  return <Modal visible={visible} animationType="fade" onRequestClose={onRequestClose}>{children}</Modal>;
+}
+
 // ── Capture ──
 function toDraft(a: ImagePicker.ImagePickerAsset): DraftMedia {
   return { kind: a.type === 'video' ? 'video' : 'photo', uri: a.uri, durationMs: a.duration ?? undefined };
@@ -156,7 +175,7 @@ export function ViewerProvider({ children }: { children: React.ReactNode }) {
   return (
     <ViewerCtx.Provider value={{ open: (items, i) => setState({ items, i }) }}>
       {children}
-      <Modal visible={!!m} animationType="fade" onRequestClose={() => setState(null)}>
+      <Overlay visible={!!m} onRequestClose={() => setState(null)}>
         {m ? <StatusBar style="light" /> : null}
         <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }} onTouchStart={touch}>
           {m ? (
@@ -191,7 +210,7 @@ export function ViewerProvider({ children }: { children: React.ReactNode }) {
             </>
           ) : null}
         </View>
-      </Modal>
+      </Overlay>
     </ViewerCtx.Provider>
   );
 }
