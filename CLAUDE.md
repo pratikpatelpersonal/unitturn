@@ -53,9 +53,9 @@ Push notifications not built yet. Not tested on a physical phone (native camera/
 - Icons: assets/icon.png, adaptive-icon.png, splash-icon.png, favicon.png.
 
 ## Builds & stores (Expo account `unitturn`, robot `unitturn-builds`)
-- iOS: bundle com.unitturn.app, App Store Connect app "Turnip Crew" (was "UnitTurn: Move-In & Move-Out") (ascAppId 6841929611, team 3SMLNXBHLC). Build 1.0.0 (2) uploaded to TestFlight.
+- iOS: bundle com.unitturn.app, App Store Connect app "Turnip Crew" (was "UnitTurn: Move-In & Move-Out") (ascAppId 6841929611, team 3SMLNXBHLC). Build 1.0.0 (5) (2026-12-09: invites, reports, PM rules, reopen, password reset, tour fix) on TestFlight internal + submitted to beta review for the external group (Ariff, Beatriz).
 - Submit: `eas submit -p ios --latest` with EXPO_ASC_API_KEY_PATH pointing at the .p8 (never commit the key).
-- Android: preview APK built; Play Console account not set up yet.
+- Android: team testing via EAS preview APK (internal distribution; same live backend). Latest 2026-12-09 build ea7f91ba. Play Console: owner signing up as a personal account (developer name "Turnip Crew"); next is internal testing there.
 
 ## Working from anywhere
 - Source of truth: GitHub repo pratikpatelpersonal/unitturn (private). Builds run on EAS; nothing depends on a local computer.
