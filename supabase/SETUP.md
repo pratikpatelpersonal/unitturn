@@ -26,5 +26,7 @@ unapproved sign-ups see nothing, storage limited to the team's folder).
    to a few emails an hour, so staff would not get their codes without this.
 2. Authentication → Emails → "Reset password" template: paste supabase/templates/recovery.html
    (subject "Your Turnip Crew reset code"). The template must include {{ .Token }}.
-3. Authentication → Rate limits: keep the default email limit or raise it to suit the team size.
+3. Authentication → URL Configuration: Site URL = https://unitturn.expo.app. Email OTP length = 6 (the app says "6-digit").
+   Template changes can take a few minutes to reach outgoing mail.
+4. Authentication → Rate limits: keep the default email limit or raise it to suit the team size.
 Managers can still set a password for anyone on their team (team-admin `set_password`) as a fallback.
