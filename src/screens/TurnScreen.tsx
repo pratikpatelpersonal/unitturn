@@ -14,13 +14,16 @@ import {
 } from '../workflow';
 
 type Tab = 'checklist' | 'issues' | 'proof' | 'thread' | 'audit';
+/** Last tab open per unit, so coming back from an issue or the report lands where you were. */
+const lastTabFor: Record<string, Tab> = {};
 
 export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: Tab; nav: Nav }) {
   const store = useStore();
   const { data, markRead } = store;
   const turn = data.turns.find((t) => t.id === id);
   const desk = useDesktop(); // computer: the thread sits beside the checklist instead of in a tab
-  const [tabState, setTab] = useState<Tab>(initialTab ?? 'checklist');
+  const [tabState, setTab] = useState<Tab>(initialTab ?? lastTabFor[id] ?? 'checklist');
+  useEffect(() => { lastTabFor[id] = tabState; }, [id, tabState]);
   const tab: Tab = desk && tabState === 'thread' ? 'checklist' : tabState; // the thread is docked beside the checklist on a computer
   const threadScroll = React.useRef<any>(null);
   const [openItem, setOpenItem] = useState<string | null>(null);
