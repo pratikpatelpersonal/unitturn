@@ -224,15 +224,27 @@ export const PROOF_LABEL: Record<Proof, string> = {
   none: 'No proof needed',
 };
 
+/** Leasing Agents and Assistant PMs have identical capabilities: either can do the other's tasks. */
+export const isOffice = (r: Role) => r === 'leasing' || r === 'assistant';
+
 export function canDoItem(role: Role, item: Item): boolean {
-  return role === 'manager' || item.owner === role;
+  return role === 'manager' || item.owner === role || (isOffice(role) && isOffice(item.owner));
 }
 
 export const canFix = (r: Role) => r === 'maintenance' || r === 'manager';
-export const canVerify = (r: Role) => r === 'leasing' || r === 'manager' || r === 'assistant';
-export const canStartTurn = (r: Role) => r === 'manager' || r === 'assistant' || r === 'leasing';
-/** The audit trail is for the Property Manager and Assistant PM (the database enforces the same rule). */
-export const canSeeAudit = (r: Role) => r === 'manager' || r === 'assistant';
+export const canVerify = (r: Role) => r === 'manager' || isOffice(r);
+export const canStartTurn = (r: Role) => r === 'manager' || isOffice(r);
+/** Reopen a finished task, a verified issue or a completed turn. */
+export const canReopen = (r: Role) => r === 'manager' || isOffice(r);
+/** The audit trail is for the Property Manager, Assistant PM and Leasing Agent (the database enforces the same rule). */
+export const canSeeAudit = (r: Role) => r === 'manager' || isOffice(r);
+
+/** Tasks to reopen when a completed turn is reopened: the last stage that has tasks (its sign-off). */
+export function finalStageItems(turn: Turn): Item[] {
+  const keys = STAGES[turn.type].map((s) => s.key).filter((k) => turn.items.some((i) => i.stage === k));
+  const last = keys[keys.length - 1];
+  return turn.items.filter((i) => i.stage === last && i.done);
+}
 
 export function turnMedia(turn: Turn) {
   let n = 0;

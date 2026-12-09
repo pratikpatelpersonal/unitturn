@@ -35,3 +35,8 @@ create policy "reads: team sees receipts" on public.reads for select
 
 -- ── Live updates for settings, invites and receipts ─────────────────────
 alter publication supabase_realtime add table public.teams, public.invites, public.reads;
+
+-- ── Leasing Agents get the same access as the Assistant PM, including the audit trail ──
+drop policy if exists "audit: read" on public.audit;
+create policy "audit: read" on public.audit for select
+  using (team_id = public.my_team() and (public.my_role() in ('manager','assistant','leasing') or by = auth.uid()));

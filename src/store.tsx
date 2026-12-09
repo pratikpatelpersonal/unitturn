@@ -11,7 +11,7 @@ import {
   AppData, AuditEntry, DraftMedia, Issue, IssueStatus, Media, Message, Priority, ProofRule, ReportLog, Role, ROLE_LABEL, Settings, Turn, TurnType, User,
 } from './types';
 import {
-  buildItems, canDoItem, canFix, canStartTurn, canVerify, isComplete, lockReason, proofLabel, proofMet, proofOk, ruleOf, setActiveSettings, stageDone, STAGES, TYPE_LABEL, uid, DONE_LABEL,
+  buildItems, canDoItem, canFix, canReopen, finalStageItems, canStartTurn, canVerify, isComplete, lockReason, proofLabel, proofMet, proofOk, ruleOf, setActiveSettings, stageDone, STAGES, TYPE_LABEL, uid, DONE_LABEL,
 } from './workflow';
 
 const DATA_KEY = 'unitturn.data.v5';
@@ -36,7 +36,8 @@ interface Store {
   addItemMedia: (turnId: string, itemId: string, media: DraftMedia[]) => void;
   removeItemMedia: (turnId: string, itemId: string, mediaId: string) => void;
   completeItem: (turnId: string, itemId: string, note?: string) => Result;
-  reopenItem: (turnId: string, itemId: string) => void;
+  reopenItem: (turnId: string, itemId: string, reason?: string) => string | null;
+  reopenTurn: (turnId: string, reason?: string) => string | null;
   createIssue: (
     turnId: string,
     i: { title: string; room: string; priority: Priority; description?: string; media: DraftMedia[] },
@@ -583,17 +584,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return null;
     },
 
-    reopenItem(turnId, itemId) {
-      if (role !== 'manager') return;
-      mapTurn(turnId, (t) => {
-        const text = t.items.find((i) => i.id === itemId)?.text;
-        return {
-          ...t,
-          items: t.items.map((i) => (i.id === itemId ? { ...i, done: false, doneBy: undefined, doneAs: undefined, doneAt: undefined } : i)),
-          messages: [...t.messages, sys(`${me?.name} reopened a task: “${text}”.`)],
-          audit: [...t.audit, aud('update', 'Reopened task', text)],
-        };
-      });
+    reopenItem(turnId, itemId, reason) {
+      if (!role || !canReopen(role)) return 'Only the property manager, assistant PM or a leasing agent can reopen tasks.';
+      const item = dataRef.current.turns.find((t) => t.id === turnId)?.items.find((i) => i.id === itemId);
+      if (!item?.done) return 'That task is not done.';
+      const why = reason?.trim();
+      mapTurn(turnId, (t) => ({
+        ...t,
+        items: t.items.map((i) => (i.id === itemId ? { ...i, done: false, doneBy: undefined, doneAs: undefined, doneAt: undefined } : i)),
+        messages: [...t.messages, sys(`${me?.name} reopened a task: “${item.text}”${why ? `. Reason: ${why}` : '.'}`, [item.owner])],
+        audit: [...t.audit, aud('update', 'Reopened task', why ? `${item.text} (${why})` : item.text)],
+      }));
+      return null;
+    },
+
+    reopenTurn(turnId, reason) {
+      if (!role || !canReopen(role)) return 'Only the property manager, assistant PM or a leasing agent can reopen a unit.';
+      const turn = dataRef.current.turns.find((t) => t.id === turnId);
+      if (!turn || !isComplete(turn)) return 'This unit is not complete.';
+      const items = finalStageItems(turn);
+      if (!items.length) return 'Nothing to reopen.';
+      const ids = new Set(items.map((i) => i.id));
+      const why = reason?.trim();
+      mapTurn(turnId, (t) => ({
+        ...t,
+        items: t.items.map((i) => (ids.has(i.id) ? { ...i, done: false, doneBy: undefined, doneAs: undefined, doneAt: undefined } : i)),
+        messages: [...t.messages, sys(`${me?.name} reopened Unit ${t.unit}. The final sign-off tasks need doing again${why ? `. Reason: ${why}` : '.'}`, [...new Set(items.map((i) => i.owner))])],
+        audit: [...t.audit, aud('update', 'Reopened unit', `${items.length} sign-off task${items.length > 1 ? 's' : ''}${why ? ` (${why})` : ''}`)],
+      }));
+      return null;
     },
 
     createIssue(turnId, i) {
@@ -664,19 +683,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         auditAction = 'Marked issue fixed';
         mentions = ['leasing', 'assistant'];
       } else if (action === 'verify') {
-        if (!checker) return 'Leasing agents and property managers verify fixes.';
+        if (!checker) return 'Leasing agents, assistant PMs and property managers verify fixes.';
         status = 'verified';
         patch.verifiedAt = now;
         patch.verifiedBy = me.id;
         text = `${me.name} verified the fix for “${issue.title}”.`;
         auditAction = 'Verified fix';
       } else {
-        if (!checker) return 'Leasing agents and property managers can send a fix back.';
-        status = 'in_progress';
+        if (!checker) return 'Leasing agents, assistant PMs and property managers can send a fix back or reopen an issue.';
+        if (issue.status !== 'resolved' && issue.status !== 'verified') return 'Only a fixed or verified issue can be reopened.';
+        const wasVerified = issue.status === 'verified';
+        status = wasVerified ? 'open' : 'in_progress';
         patch.resolvedAt = undefined;
         patch.resolvedBy = undefined;
-        text = `${me.name} sent “${issue.title}” back${note ? `: ${note}` : '.'}`;
-        auditAction = 'Sent fix back';
+        patch.verifiedAt = undefined;
+        patch.verifiedBy = undefined;
+        const why = note?.trim();
+        text = wasVerified
+          ? `${me.name} reopened “${issue.title}”${why ? `: ${why}` : '.'}`
+          : `${me.name} sent “${issue.title}” back${why ? `: ${why}` : '.'}`;
+        auditAction = wasVerified ? 'Reopened issue' : 'Sent fix back';
         mentions = ['maintenance'];
       }
       mapTurn(turnId, (t) => {

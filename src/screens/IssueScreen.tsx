@@ -17,6 +17,7 @@ export function IssueScreen({ turnId, issueId, nav }: { turnId: string; issueId:
   const turn = s.data.turns.find((t) => t.id === turnId);
   const issue = turn?.issues.find((i) => i.id === issueId);
   const [comment, setComment] = useState('');
+  const [why, setWhy] = useState('');
   if (!turn || !issue || !s.role) return null;
   const role = s.role;
   const fixer = canFix(role);
@@ -24,9 +25,11 @@ export function IssueScreen({ turnId, issueId, nav }: { turnId: string; issueId:
   const stepIdx = STEPS.indexOf(issue.status);
 
   const act = (a: 'start' | 'resolve' | 'verify' | 'reopen') => {
-    const err = s.issueAction(turnId, issueId, a);
+    const err = s.issueAction(turnId, issueId, a, a === 'reopen' ? why : undefined);
     if (err) Alert.alert('Can’t do that yet', err);
+    else if (a === 'reopen') setWhy('');
   };
+  const whyBox = <TextInput value={why} onChangeText={setWhy} placeholder="What still needs fixing? (optional)" placeholderTextColor={colors.faint} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 10, color: colors.navy }} />;
 
   return (
     <Screen>
@@ -72,10 +75,17 @@ export function IssueScreen({ turnId, issueId, nav }: { turnId: string; issueId:
         {issue.status === 'resolved' && checker ? (
           <View style={{ gap: 8 }}>
             <Btn label="Verify the fix" onPress={() => act('verify')} />
+            {whyBox}
             <Btn label="Send back" kind="secondary" onPress={() => act('reopen')} />
           </View>
         ) : null}
-        {issue.status === 'resolved' && !checker ? <Text style={{ color: colors.muted, fontSize: 13 }}>Waiting on a leasing agent or property manager to verify the fix.</Text> : null}
+        {issue.status === 'verified' && checker ? (
+          <View style={{ gap: 8 }}>
+            {whyBox}
+            <Btn label="Reopen issue" kind="secondary" onPress={() => act('reopen')} />
+          </View>
+        ) : null}
+        {issue.status === 'resolved' && !checker ? <Text style={{ color: colors.muted, fontSize: 13 }}>Waiting on a leasing agent, assistant PM or property manager to verify the fix.</Text> : null}
         {issue.status === 'open' && !fixer ? <Text style={{ color: colors.muted, fontSize: 13 }}>Waiting on the maintenance crew to pick this up.</Text> : null}
 
         <View style={{ gap: 8 }}>

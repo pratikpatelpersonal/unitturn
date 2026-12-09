@@ -8,7 +8,7 @@ import { colors, radius } from '../theme';
 import { AuditEntry, Media, Message, Nav, Role, ROLE_LABEL, Turn } from '../types';
 import { Avatar, Body, Btn, Card, Check, Chip, Empty, Header, Label, Pill, Progress, RolePill, Screen, Segmented, Sheet } from '../ui';
 import {
-  canDoItem, canSeeAudit, ISSUE_STATUS_LABEL, isComplete, lockReason, progress, proofLabel, proofMet, proofOk, ruleOf, STAGES, stageDone,
+  canDoItem, canReopen, canSeeAudit, finalStageItems, ISSUE_STATUS_LABEL, isComplete, lockReason, progress, proofLabel, proofMet, proofOk, ruleOf, STAGES, stageDone,
   stageItems, statusLabel, TYPE_LABEL, unverifiedIssues,
 } from '../workflow';
 
@@ -20,6 +20,8 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
   const turn = data.turns.find((t) => t.id === id);
   const [tab, setTab] = useState<Tab>(initialTab ?? 'checklist');
   const [openItem, setOpenItem] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
+  const [reopenWhy, setReopenWhy] = useState('');
 
   useEffect(() => {
     if (tab === 'thread') {
@@ -56,6 +58,18 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
               {sentReport ? `PDF went to ${sentReport.to.length} teammate${sentReport.to.length === 1 ? '' : 's'}. You can send it again or to someone else.` : 'A PDF of every task, proof photo, issue and sign-off, ready to email to the team.'}
             </Text>
             {canReport ? <Btn label={sentReport ? 'Open report' : 'Review & email report'} small onPress={() => nav.push({ name: 'report', turnId: turn.id })} /> : <Text style={{ color: colors.muted, fontSize: 12 }}>Leasing and management send the report.</Text>}
+            {store.role && canReopen(store.role) ? (
+              reopening ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={{ color: colors.navy, fontSize: 13 }}>Reopens the final sign-off ({finalStageItems(turn).length} task{finalStageItems(turn).length === 1 ? '' : 's'}). Everything else stays done.</Text>
+                  <TextInput value={reopenWhy} onChangeText={setReopenWhy} placeholder="Why are you reopening it?" placeholderTextColor={colors.faint} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 10, color: colors.navy, backgroundColor: '#fff' }} />
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Btn label="Reopen unit" small kind="secondary" onPress={() => { const e = store.reopenTurn(turn.id, reopenWhy); if (e) Alert.alert('Can’t reopen', e); else { setReopening(false); setReopenWhy(''); } }} />
+                    <Btn label="Cancel" small kind="ghost" onPress={() => { setReopening(false); setReopenWhy(''); }} />
+                  </View>
+                </View>
+              ) : <Btn label="Reopen unit" small kind="ghost" onPress={() => setReopening(true)} />
+            ) : null}
           </Card>
         ) : null}
 
@@ -231,7 +245,12 @@ function ItemSheet({ turn, itemId, onClose }: { turn: Turn; itemId: string | nul
           ) : null}
 
           {!item.done && !mine ? <Text style={{ color: colors.muted, fontSize: 13 }}>This task belongs to {ROLE_LABEL[item.owner]}. You can follow along here and in the thread.</Text> : null}
-          {item.done && role === 'manager' ? <Btn label="Reopen task" kind="ghost" small onPress={() => { s.reopenItem(turn.id, item.id); onClose(); }} /> : null}
+          {item.done && canReopen(role) ? (
+            <>
+              <TextInput value={note} onChangeText={setNote} placeholder="Reason for reopening (optional)" placeholderTextColor={colors.faint} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 10, color: colors.navy }} />
+              <Btn label="Reopen task" kind="secondary" small onPress={() => { const e = s.reopenItem(turn.id, item.id, note); if (e) Alert.alert('Can’t reopen', e); else { setNote(''); onClose(); } }} />
+            </>
+          ) : null}
         </>
       ) : null}
     </Sheet>
@@ -432,7 +451,7 @@ function ThreadTab({ turn }: { turn: Turn }) {
   );
 }
 
-// ── Audit trail (everyone on the team) ──
+// ── Audit trail (PM, Assistant PM, Leasing) ──
 function AuditTab({ turn }: { turn: Turn }) {
   const s = useStore();
   const [f, setF] = useState<'all' | 'view' | 'update'>('all');

@@ -102,7 +102,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
               <Pill label={String(atRisk.length)} tone={atRisk.length ? 'open' : 'neutral'} />
             </Card>
             <Card style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} onPress={() => actions[0] && nav.push({ name: 'turn', id: actions[0].turnId, tab: actions[0].tab })}>
-              <Text style={{ color: colors.navy, fontSize: 14 }}>Waiting on {ROLE_LABEL[role]}</Text>
+              <Text style={{ color: colors.navy, fontSize: 14 }}>Waiting on {role === 'leasing' || role === 'assistant' ? 'Leasing & Asst. PM' : ROLE_LABEL[role]}</Text>
               <Pill label={String(actions.length)} tone={actions.length ? 'progress' : 'neutral'} />
             </Card>
           </>

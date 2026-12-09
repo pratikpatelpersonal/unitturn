@@ -163,7 +163,7 @@ export function SecurityScreen({ nav }: { nav: Nav }) {
         <Label>What protects the data</Label>
         <Card style={{ paddingVertical: 4 }}>
           <Row t="Role-based access" sub="Every action is limited to the person’s role. Only the property manager can invite people or change settings." tag="On now" />
-          <Row t="Unit audit trail" sub="Who viewed and who changed each record, with role and time, including likes, comments and report sends (with a SHA-256 fingerprint). Visible to the Property Manager and Assistant PM." tag="On now" />
+          <Row t="Unit audit trail" sub="Who viewed and who changed each record, with role and time, including likes, comments and report sends (with a SHA-256 fingerprint). Visible to the Property Manager, Assistant PM and Leasing Agents." tag="On now" />
           <Row t="Invite-only team" sub="No open sign-up. People join only with a one-time code from the property manager." tag="On now" />
           <Row t="Secure sign-in" sub="Passwords are checked by the sign-in service and never stored in the app or readable by anyone, including the property manager." tag="On now" />
           <Row t="Keychain/Keystore session, 12-hour expiry" sub="The sign-in token lives in the phone’s secure store, not plain storage, and expires." tag="On now" />

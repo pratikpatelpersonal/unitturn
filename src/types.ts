@@ -11,9 +11,9 @@ export const ROLES: Role[] = ['maintenance', 'leasing', 'manager', 'assistant'];
 
 export const ROLE_BLURB: Record<Role, string> = {
   maintenance: 'Repairs, make-ready work and move-in system checks.',
-  leasing: 'Inspections, walkthroughs and verifying fixes.',
+  leasing: 'Inspections, walkthroughs, keys and welcome tasks; starts turns, verifies and reopens. Same access as the Assistant PM.',
   manager: 'Starts the team, invites people, sets the rules for sign-off and proof.',
-  assistant: 'Keys, parking and welcome tasks, starts turns, verifies fixes.',
+  assistant: 'Keys, parking, inspections and walkthroughs; starts turns, verifies and reopens. Same access as a Leasing Agent.',
 };
 
 export type TurnType = 'move_out' | 'move_in';

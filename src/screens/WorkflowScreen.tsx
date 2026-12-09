@@ -11,7 +11,7 @@ const RULES = [
   ['Any order', 'Tasks can be done in any order. The Property Manager decides what sign-off needs: which tasks are required and whether issues must be verified first.'],
   ['Reported', 'When a unit is complete, a PDF report goes to the team by email.'],
   ['Talked through', 'Each unit has one shared thread. Tag a role and it lands in their action list.'],
-  ['On the record', 'Every unit keeps an audit trail of who viewed its thread and who changed anything, and when. Everyone on the team can see it. Messages show read ticks.'],
+  ['On the record', 'Every unit keeps an audit trail of who viewed its thread and who changed anything, and when. Management and leasing can see it. Messages show read ticks.'],
 ];
 
 export function WorkflowScreen({ nav }: { nav: Nav }) {
