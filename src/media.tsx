@@ -5,6 +5,7 @@ import { REMOTE_PREFIX, remoteEnabled, viewUrl } from './backend';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { touch } from './activity';
+import { BodyPortal } from './Portal';
 import { Alert, Image, Modal, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { fmtDuration, fmtTime } from './format';
 import { useStore } from './store';
@@ -25,7 +26,7 @@ function Overlay({ visible, onRequestClose, children }: { visible: boolean; onRe
   }, [visible, onRequestClose]);
   if (Platform.OS === 'web') {
     if (!visible) return null;
-    return <View style={{ position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0, zIndex: 100000 } as any}>{children}</View>;
+    return <BodyPortal><View style={{ position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0, zIndex: 100000 } as any}>{children}</View></BodyPortal>;
   }
   return <Modal visible={visible} animationType="fade" onRequestClose={onRequestClose}>{children}</Modal>;
 }
