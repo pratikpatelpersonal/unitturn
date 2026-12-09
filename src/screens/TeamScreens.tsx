@@ -118,7 +118,8 @@ export function AddMemberScreen({ nav }: { nav: Nav }) {
 export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) {
   const s = useStore();
   const u = s.data.users.find((x) => x.id === userId);
-  const [state, setState] = useState<'idle' | 'opened' | 'demo'>('idle');
+  const [state, setState] = useState<'idle' | 'opened' | 'web'>('idle');
+  const [copied, setCopied] = useState(false);
   const mail = u ? inviteEmail(s.data.settings.team.name, s.me?.name ?? 'Your property manager', u) : null;
   const send = async () => { if (u && mail) setState(await sendInvite(u.email, mail.subject, mail.body)); };
   useEffect(() => { send(); }, []);
@@ -130,7 +131,7 @@ export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) 
         <Card style={{ backgroundColor: colors.doneSoft, borderColor: colors.doneSoft, gap: 4 }}>
           <Text style={{ color: colors.done, fontWeight: '700' }}>{u.name} is on the team as {u.title}</Text>
           <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 19 }}>
-            {state === 'demo' ? 'Demo: nothing was emailed. On a phone your mail app opens with this invite ready to send.' : 'Your mail app opened with this invite ready to send.'} They show as Invited until they join.
+            {state === 'web' ? 'Your email app should open with this invite ready to send. If it didn’t, copy the email below and send it yourself.' : 'Your mail app opened with this invite ready to send.'} They show as Invited until they join.
           </Text>
         </Card>
         <Label>The email</Label>
@@ -140,6 +141,7 @@ export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) 
           <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 19 }}>{mail.body}</Text>
         </Card>
         <Btn label="Open in mail app again" kind="secondary" onPress={send} />
+        {state === 'web' ? <Btn label={copied ? 'Copied' : 'Copy email text'} kind="secondary" onPress={async () => { try { await navigator.clipboard.writeText(`To: ${u.email}\nSubject: ${mail.subject}\n\n${mail.body}`); setCopied(true); } catch {} }} /> : null}
         <Btn label="Done" onPress={nav.pop} />
       </Body>
     </Screen>

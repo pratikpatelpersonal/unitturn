@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { REMOTE_PREFIX, viewUrl } from './backend';
-import { Alert, Image, Modal, Pressable, Text, View } from 'react-native';
+import { Alert, Image, Modal, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { fmtDuration, fmtTime } from './format';
 import { useStore } from './store';
 import { colors, radius } from './theme';
@@ -39,6 +39,9 @@ async function fromLibrary(): Promise<DraftMedia[]> {
 
 /** Camera / Library / Sample buttons. "Sample" adds a placeholder so the demo can be clicked through without real media. */
 export function AddProof({ onAdd, sample = 'Sample photo', sampleKind = 'photo' }: { onAdd: (m: DraftMedia[]) => void; sample?: string; sampleKind?: 'photo' | 'video' }) {
+  // A computer browser has no camera roll: one upload button opens the file picker.
+  const { width } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && width >= 900;
   const btn = (label: string, onPress: () => void, dashed?: boolean) => (
     <Pressable
       onPress={onPress}
@@ -53,8 +56,14 @@ export function AddProof({ onAdd, sample = 'Sample photo', sampleKind = 'photo' 
   );
   return (
     <View style={{ flexDirection: 'row', gap: 8 }}>
-      {btn('Camera', async () => { const m = await fromCamera(); if (m.length) onAdd(m); })}
-      {btn('Library', async () => { const m = await fromLibrary(); if (m.length) onAdd(m); })}
+      {desktop ? (
+        btn('Upload photo / video', async () => { const m = await fromLibrary(); if (m.length) onAdd(m); })
+      ) : (
+        <>
+          {btn('Camera', async () => { const m = await fromCamera(); if (m.length) onAdd(m); })}
+          {btn('Library', async () => { const m = await fromLibrary(); if (m.length) onAdd(m); })}
+        </>
+      )}
       {btn(sample, () => onAdd([{ kind: sampleKind, label: sample, durationMs: sampleKind === 'video' ? 12000 : undefined }]), true)}
     </View>
   );

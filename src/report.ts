@@ -94,8 +94,11 @@ export interface SendResult { method: ReportLog['method']; note: string }
  */
 export async function sendReport(html: string, to: string[], subject: string, body: string): Promise<SendResult> {
   if (Platform.OS === 'web') {
-    try { await Print.printAsync({ html }); } catch {}
-    return { method: 'demo', note: 'Demo: nothing was emailed. On a phone this opens your mail app with the PDF attached.' };
+    // Browsers can't attach files to an email, so: save the PDF (print dialog → Save as PDF),
+    // then open the email app addressed and filled in, ready for the PDF to be attached.
+    await savePdf(html);
+    try { window.location.href = `mailto:${to.join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; } catch {}
+    return { method: 'mail', note: 'Saved the PDF and opened your email app. Attach the saved PDF before sending.' };
   }
   const { uri } = await Print.printToFileAsync({ html });
   try {

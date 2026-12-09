@@ -1,7 +1,7 @@
 import React, { ReactNode } from 'react';
 import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextInput,
-  TextInputProps, View, ViewStyle,
+  TextInputProps, useWindowDimensions, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { initials } from './format';
@@ -34,22 +34,30 @@ export function Wordmark({ light, size = 22 }: { light?: boolean; size?: number 
 }
 
 // ── Layout ──
+/** True in a computer browser (wide window): screens switch to their desktop layout. */
+export function useDesktop(): boolean {
+  const { width } = useWindowDimensions();
+  return Platform.OS === 'web' && width >= 900;
+}
+
 export function Screen({ children }: { children: ReactNode }) {
   return <View style={{ flex: 1, backgroundColor: colors.bg }}>{children}</View>;
 }
 
 export function Header({ title, subtitle, onBack, right }: { title: string; subtitle?: string; onBack?: () => void; right?: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const desk = useDesktop();
   return (
-    <View style={[s.header, { paddingTop: insets.top + 10 }]}>
+    <View style={[s.header, { paddingTop: insets.top + 10 }, desk && { paddingHorizontal: 32, paddingTop: 22, paddingBottom: 18, gap: 14 }]}>
       {onBack ? (
-        <Pressable onPress={onBack} hitSlop={12} style={s.back}>
+        <Pressable onPress={onBack} hitSlop={12} style={desk ? { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 14, marginRight: 4, borderRightWidth: 1, borderRightColor: colors.border } : s.back}>
           <Text style={{ color: colors.teal, fontSize: 26, marginTop: -3 }}>‹</Text>
+          {desk ? <Text style={{ color: colors.teal, fontSize: 14, fontWeight: '600' }}>Back</Text> : null}
         </Pressable>
       ) : null}
       <View style={{ flex: 1 }}>
-        <Text style={s.headerTitle} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={s.headerSub} numberOfLines={1}>{subtitle}</Text> : null}
+        <Text style={[s.headerTitle, desk && { fontSize: 26 }]} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={[s.headerSub, desk && { fontSize: 13, marginTop: 3 }]} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
       {right}
     </View>
@@ -67,7 +75,19 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
   return <View style={[s.card, style]}>{children}</View>;
 }
 
-export function Body({ children, pad = true }: { children: ReactNode; pad?: boolean }) {
+/**
+ * Scrolling page body. On a computer, pages are centered at a readable width (forms, settings);
+ * dashboards and tables pass `full` to use the whole window.
+ */
+export function Body({ children, pad = true, full }: { children: ReactNode; pad?: boolean; full?: boolean }) {
+  const desk = useDesktop();
+  if (desk) {
+    return (
+      <ScrollView contentContainerStyle={{ padding: pad ? 32 : 0, paddingBottom: 56, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
+        <View style={{ width: '100%', maxWidth: full ? 1320 : 760, gap: 16 }}>{children}</View>
+      </ScrollView>
+    );
+  }
   return (
     <ScrollView contentContainerStyle={{ padding: pad ? 16 : 0, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled">
       {children}
@@ -200,6 +220,26 @@ export function Empty({ title, body }: { title: string; body?: string }) {
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const desk = useDesktop();
+  if (desk) {
+    // Computer: a centered dialog instead of a sheet sliding up from the bottom.
+    return (
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
+            <View style={{ flex: 1, backgroundColor: 'rgba(15,36,56,0.45)' }} />
+          </Pressable>
+          <View style={{ width: '100%', maxWidth: 620, maxHeight: '88%', backgroundColor: colors.white, borderRadius: 16, padding: 26, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 30 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ flex: 1, color: colors.navy, fontSize: 22, fontWeight: '300' }} numberOfLines={2}>{title}</Text>
+              <Pressable onPress={onClose} hitSlop={12}><Text style={{ color: colors.muted, fontSize: 22 }}>✕</Text></Pressable>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 4 }}>{children}</ScrollView>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>

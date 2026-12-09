@@ -225,9 +225,10 @@ export async function uploadMedia(teamId: string, m: Media): Promise<string | nu
   if (!m.uri || m.uri.startsWith(REMOTE_PREFIX)) return null;
   const ext = m.kind === 'video' ? 'mp4' : 'jpg';
   const path = `${teamId}/${m.id}.${ext}`;
-  const body = await (await fetch(m.uri)).arrayBuffer();
+  const blob = await (await fetch(m.uri)).blob(); // web uploads keep their real type (e.g. .mov, .png)
+  const body = await blob.arrayBuffer();
   const { error } = await sb!.storage.from(BUCKET).upload(path, body, {
-    contentType: m.kind === 'video' ? 'video/mp4' : 'image/jpeg',
+    contentType: blob.type || (m.kind === 'video' ? 'video/mp4' : 'image/jpeg'),
     upsert: true,
   });
   if (error) throw error;

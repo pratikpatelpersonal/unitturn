@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { fmtDate, fmtTime, timeAgo } from '../format';
 import { residentName } from '../settings';
 import { AddProof, MediaStrip, MediaTile, useViewer } from '../media';
 import { useStore } from '../store';
 import { colors, radius } from '../theme';
 import { AuditEntry, Media, Message, Nav, Role, ROLE_LABEL, Turn } from '../types';
-import { Avatar, Body, Btn, Card, Check, Chip, Empty, Header, Label, Pill, Progress, RolePill, Screen, Segmented, Sheet } from '../ui';
+import { Avatar, Body, Btn, Card, Check, Chip, Empty, Header, Label, Pill, Progress, RolePill, Screen, Segmented, Sheet, useDesktop } from '../ui';
 import {
   canDoItem, canReopen, canSeeAudit, finalStageItems, ISSUE_STATUS_LABEL, isComplete, lockReason, progress, proofLabel, proofMet, proofOk, ruleOf, STAGES, stageDone,
   stageItems, statusLabel, TYPE_LABEL, unverifiedIssues,
@@ -18,17 +18,18 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
   const store = useStore();
   const { data, markRead } = store;
   const turn = data.turns.find((t) => t.id === id);
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'checklist');
+  const desk = useDesktop(); // computer: the thread sits beside the checklist instead of in a tab
+  const [tab, setTab] = useState<Tab>(desk && initialTab === 'thread' ? 'checklist' : initialTab ?? 'checklist');
   const [openItem, setOpenItem] = useState<string | null>(null);
   const [reopening, setReopening] = useState(false);
   const [reopenWhy, setReopenWhy] = useState('');
 
   useEffect(() => {
-    if (tab === 'thread') {
+    if (tab === 'thread' || desk) {
       markRead(id);
       store.recordView(id); // audit trail: this person viewed the thread
     }
-  }, [tab, turn?.messages.length]);
+  }, [tab, desk, turn?.messages.length]);
 
   if (!turn) return null;
   const p = progress(turn);
@@ -37,10 +38,8 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
   const sentReport = [...data.reports].reverse().find((r) => r.turnId === turn.id);
   const canReport = !!store.role && store.role !== 'maintenance';
 
-  return (
-    <Screen>
-      <Header title={`Unit ${turn.unit}`} subtitle={`${TYPE_LABEL[turn.type]} · ${fmtDate(turn.date)}`} onBack={nav.pop} right={<Pill label={statusLabel(turn)} tone={done ? 'done' : 'navy'} />} />
-      <Body>
+  const content = (
+      <>
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.type === 'move_out' ? 'Outgoing' : 'Incoming'} · {residentName(turn.person, data.settings, store.me?.role === 'manager')}</Text>
@@ -80,7 +79,7 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
             { value: 'checklist', label: 'Tasks' },
             { value: 'issues', label: `Issues${turn.issues.length ? ` ${turn.issues.length}` : ''}` },
             { value: 'proof', label: 'Proof' },
-            { value: 'thread', label: 'Thread' },
+            ...(desk ? [] : [{ value: 'thread' as Tab, label: 'Thread' }]),
             ...(store.role && canSeeAudit(store.role) ? [{ value: 'audit' as Tab, label: 'Audit' }] : []),
           ]}
         />
@@ -146,9 +145,26 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
         )}
 
         {tab === 'proof' && <ProofTab turn={turn} />}
-        {tab === 'thread' && <ThreadTab turn={turn} />}
+        {tab === 'thread' && !desk && <ThreadTab turn={turn} />}
         {tab === 'audit' && store.role && canSeeAudit(store.role) && <AuditTab turn={turn} />}
-      </Body>
+      </>
+  );
+
+  return (
+    <Screen>
+      <Header title={`Unit ${turn.unit}`} subtitle={`${TYPE_LABEL[turn.type]} · ${fmtDate(turn.date)}`} onBack={nav.pop} right={<Pill label={statusLabel(turn)} tone={done ? 'done' : 'navy'} />} />
+      {desk ? (
+        <View style={{ flex: 1, flexDirection: 'row' }}>
+          <View style={{ flex: 1 }}><Body full>{content}</Body></View>
+          <View style={{ width: 440, backgroundColor: colors.white, borderLeftWidth: 1, borderLeftColor: colors.border }}>
+            <View style={{ paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              <Text style={{ color: colors.navy, fontSize: 17, fontWeight: '600' }}>Thread</Text>
+              <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Everyone on the unit sees this conversation</Text>
+            </View>
+            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled"><ThreadTab turn={turn} /></ScrollView>
+          </View>
+        </View>
+      ) : <Body>{content}</Body>}
 
       <ItemSheet turn={turn} itemId={openItem} onClose={() => setOpenItem(null)} />
     </Screen>
@@ -322,7 +338,7 @@ function Count({ n, l }: { n: number; l: string }) {
 }
 
 // ── Thread ──
-function ThreadTab({ turn }: { turn: Turn }) {
+export function ThreadTab({ turn }: { turn: Turn }) {
   const s = useStore();
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<Role[]>([]);

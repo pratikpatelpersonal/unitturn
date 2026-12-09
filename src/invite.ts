@@ -2,6 +2,8 @@ import { Linking, Platform } from 'react-native';
 import { ROLE_LABEL, User } from './types';
 
 export const APP_NAME = 'Turnip Crew';
+/** Web version of the app (EAS Hosting, same backend as the phone apps). */
+export const WEB_URL = 'https://unitturn--app.expo.app';
 
 export function inviteEmail(team: string, inviter: string, u: User) {
   const subject = `${inviter} invited you to ${team} on ${APP_NAME}`;
@@ -11,7 +13,7 @@ export function inviteEmail(team: string, inviter: string, u: User) {
     `${inviter} added you to the ${team} team on ${APP_NAME} as ${u.title} (${ROLE_LABEL[u.role]}).`,
     '',
     'To join:',
-    `1. Install ${APP_NAME} and open it.`,
+    `1. Install ${APP_NAME} on your phone and open it, or on a computer go to ${WEB_URL}`,
     '2. Tap "Join with invite".',
     `3. Enter this email (${u.email}) and your invite code: ${u.inviteCode}`,
     '4. Choose your own password.',
@@ -26,8 +28,12 @@ export function inviteEmail(team: string, inviter: string, u: User) {
  * Web demo: can't send mail, so the screen shows the email instead.
  * Production: the server sends this automatically (Microsoft Graph sendMail) the moment the PM taps Invite.
  */
-export async function sendInvite(to: string, subject: string, body: string): Promise<'opened' | 'demo'> {
-  if (Platform.OS === 'web') return 'demo';
+export async function sendInvite(to: string, subject: string, body: string): Promise<'opened' | 'web'> {
+  if (Platform.OS === 'web') {
+    // Opens the computer's email app (Outlook, Mail, or Gmail if set as the mailto handler).
+    try { window.location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; } catch {}
+    return 'web';
+  }
   try {
     const MailComposer = await import('expo-mail-composer');
     if (await MailComposer.isAvailableAsync()) {

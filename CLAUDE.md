@@ -38,11 +38,15 @@ Remove "Move-in welcome" stage (internal app, no resident messaging) and replace
 - .env holds the public URL + publishable key (safe to commit). Never commit the demo password.
 - Verified end-to-end: Ariff signs in, units load, messages save, audit appends, photo uploads to private storage and displays.
 
+## Data retention
+Nothing in the app deletes data: no DELETE policies on turns/audit, audit is insert-only (server-stamped), no cron/cleanup jobs (checked 2026-12-09). Supabase org is on the Free plan: no backups, project pauses after ~1 week with no activity (data kept). Recommend Pro before relying on it for pre/post metrics.
+
 ## Production gaps
 Push notifications not built yet. Not tested on a physical phone (native camera/video).
 
 ## Hosting
-- Phone apps only (iOS + Android via EAS). Do NOT deploy to the Netlify "Rygim" team or any Rygmi account; the old unitturn site there is to be deleted by the owner.
+- Web version (desktop): https://unitturn--app.expo.app (EAS Hosting alias `app`, same live Supabase backend as the phones). Deploy: `npx expo export --platform web && eas deploy --export-dir dist --alias app` (no --prod; --prod is the store info site). In a computer browser (web, width >= 900) screens switch to desktop layouts via `useDesktop()` in src/ui.tsx: sidebar nav, Units table, dashboard grid, unit page with the thread docked on the right, two-pane Inbox, dialogs instead of sheets, forms centered at 760px. Phones and narrow windows keep the phone layout unchanged. Web: invites and reports open mailto (report = print-to-PDF then email; browsers can't attach files), mouse/keyboard count as activity for auto-lock, browser Back follows in-app navigation.
+- Phone apps: iOS + Android via EAS. Do NOT deploy to the Netlify "Rygim" team or any Rygmi account; the old unitturn site there is to be deleted by the owner.
 - Store info pages (landing, privacy, support) live in site/ and are hosted on EAS Hosting under the `unitturn` Expo account: https://unitturn.expo.app (`eas deploy --export-dir site --alias unitturn --prod`). Support email: pkp2786@gmail.com.
 - Never use Rygmi accounts (Netlify Rygim team, rygmi.com, Rygmi Microsoft 365) for Turnip Crew.
 

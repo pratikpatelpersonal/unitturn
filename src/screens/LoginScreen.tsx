@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store';
 import { colors } from '../theme';
-import { Btn, Field, Segmented, Wordmark } from '../ui';
+import { Btn, Field, Segmented, useDesktop, Wordmark } from '../ui';
 
 type Mode = 'signin' | 'join' | 'start';
 type Reset = null | 'email' | 'code';
@@ -11,6 +11,7 @@ type Reset = null | 'email' | 'code';
 export function LoginScreen() {
   const { login, acceptInvite, startTeam, lockNotice, requestPasswordReset, resetPassword } = useStore();
   const insets = useSafeAreaInsets();
+  const desk = useDesktop();
   const [mode, setMode] = useState<Mode>('signin');
   const [team, setTeam] = useState('');
   const [name, setName] = useState('');
@@ -56,17 +57,17 @@ export function LoginScreen() {
   const ready = !!email && !!password && (mode !== 'join' || !!code) && (mode !== 'start' || (!!team.trim() && !!name.trim()));
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.navy }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: desk ? colors.bg : colors.navy }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-        <View style={{ paddingTop: insets.top + 48, paddingBottom: 38, paddingHorizontal: 28, gap: 14 }}>
+        {desk ? null : <View style={{ paddingTop: insets.top + 48, paddingBottom: 38, paddingHorizontal: 28, gap: 14 }}>
           <Wordmark light size={24} />
           <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 15, fontWeight: '300', letterSpacing: 0.3, lineHeight: 22 }}>
             Every move-in and move-out,{'\n'}documented from start to finish.
           </Text>
           <Text style={{ color: colors.teal, fontSize: 11, letterSpacing: 2.2, fontWeight: '700', marginTop: 6 }}>TEAM PORTAL</Text>
-        </View>
+        </View>}
 
-        <View style={{ flex: 1, backgroundColor: colors.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 24, gap: 16, paddingBottom: insets.bottom + 24 }}>
+        <View style={desk ? { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 56, paddingVertical: 48, gap: 16, justifyContent: 'center' } : { flex: 1, backgroundColor: colors.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 24, gap: 16, paddingBottom: insets.bottom + 24 }}>
           {reset ? (
             <>
               <Text style={{ color: colors.navy, fontSize: 20, fontWeight: '300' }}>Reset your password</Text>
