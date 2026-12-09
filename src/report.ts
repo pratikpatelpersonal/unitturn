@@ -116,7 +116,19 @@ export async function sendReport(html: string, to: string[], subject: string, bo
 
 export async function savePdf(html: string): Promise<'ok' | 'fail'> {
   try {
-    if (Platform.OS === 'web') { await Print.printAsync({ html }); return 'ok'; }
+    if (Platform.OS === 'web') {
+      // expo-print on web prints the app page itself, so print the report from a hidden frame instead.
+      const f = document.createElement('iframe');
+      f.setAttribute('data-report', '1');
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+      f.srcdoc = html;
+      document.body.appendChild(f);
+      await new Promise((r) => (f.onload = r));
+      f.contentWindow?.focus();
+      f.contentWindow?.print();
+      setTimeout(() => f.remove(), 60000);
+      return 'ok';
+    }
     const { uri } = await Print.printToFileAsync({ html });
     if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
     return 'ok';
