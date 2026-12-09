@@ -1,7 +1,7 @@
 import { Issue, Item, Proof, Role, Turn, TurnType } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────
-//  THE UNITTURN WORKFLOW
+//  THE TURNIP CREW WORKFLOW
 //  A "turn" is one unit changing hands: a MOVE-OUT (make the unit ready) or
 //  a MOVE-IN (make sure the new resident gets a perfect first day).
 //  Each turn moves through ordered stages. Every task has an owner role and

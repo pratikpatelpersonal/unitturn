@@ -69,7 +69,7 @@ export function MoreScreen({ nav }: { nav: Nav }) {
           />
         ) : null}
         <Btn label="Sign out" kind="ghost" onPress={s.logout} />
-        <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>{s.remote ? `UnitTurn · ${s.data.team?.name ?? ''}` : 'UnitTurn · demo build'}</Text>
+        <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>{s.remote ? `Turnip Crew · ${s.data.team?.name ?? ''}` : 'Turnip Crew · demo build'}</Text>
       </Body>
     </Screen>
   );

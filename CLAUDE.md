@@ -1,6 +1,7 @@
-# UnitTurn
+# Turnip Crew
 
-Public/hosted name for the internal Modera Maintenance app. All branding in this codebase is "UnitTurn"; never reintroduce Modera branding here.
+App name: **Turnip Crew** (renamed from UnitTurn on 2026-12-09; originally the internal Modera Maintenance app). All user-facing branding is "Turnip Crew"; never reintroduce Modera or UnitTurn branding in the UI.
+Technical identifiers keep the old name on purpose (changing them breaks builds, store records or logins): repo `unitturn`, Expo account/slug `unitturn`, bundle/package `com.unitturn.app`, Supabase org/project `UnitTurn`/`unitturn`, demo emails `@unitturn.test`, storage keys `unitturn.*`, site URL unitturn.expo.app.
 
 Internal Expo (React Native, TypeScript) app for property staff: move-in / move-out turns only, with proof (photo/video), per-unit thread, per-unit audit trail, role-based logins.
 
@@ -24,7 +25,7 @@ Type-check: npx tsc --noEmit
 ## Decisions
 - Palette: navy #17324D, teal #3E8795, white surfaces.
 - Audit tab visible to Property Manager and Assistant PM only.
-- Hosted/shared demos must use the placeholder name "UnitTurn", not Modera branding.
+- Hosted/shared demos use the name "Turnip Crew", not Modera branding.
 
 ## ON HOLD (do not change until the user confirms)
 Remove "Move-in welcome" stage (internal app, no resident messaging) and replace "Leasing walkthrough" with just the pre-move-in check. Open: does 72-hour follow-up stay? does move-out key-return stay with Assistant PM?
@@ -40,7 +41,7 @@ Push notifications not built yet. Not tested on a physical phone (native camera/
 ## Hosting
 - Phone apps only (iOS + Android via EAS). Do NOT deploy to the Netlify "Rygim" team or any Rygmi account; the old unitturn site there is to be deleted by the owner.
 - Store info pages (landing, privacy, support) live in site/ and are hosted on EAS Hosting under the `unitturn` Expo account: https://unitturn.expo.app (`eas deploy --export-dir site --alias unitturn --prod`). Support email: pkp2786@gmail.com.
-- Never use Rygmi accounts (Netlify Rygim team, rygmi.com, Rygmi Microsoft 365) for UnitTurn.
+- Never use Rygmi accounts (Netlify Rygim team, rygmi.com, Rygmi Microsoft 365) for Turnip Crew.
 
 ## iOS / TestFlight
 - Bundle ID: com.unitturn.app (own app, separate from the owner's other apps on the same personal Apple Developer account).

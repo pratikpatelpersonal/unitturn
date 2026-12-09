@@ -1,4 +1,4 @@
-# UnitTurn
+# Turnip Crew
 
 Internal move-in / move-out workflow app for the property team (maintenance crew, leasing agents, property manager, assistant property manager). Clickable Expo demo.
 
@@ -63,4 +63,4 @@ Rules the app enforces:
 - `src/seed.ts` demo data and the demo account
 - `src/store.tsx` state, permissions, auth, persistence
 - `src/screens/` every screen
-- `src/theme.ts` UnitTurn palette (navy `#17324D`, teal `#3E8795`)
+- `src/theme.ts` Turnip Crew palette (navy `#17324D`, teal `#3E8795`)

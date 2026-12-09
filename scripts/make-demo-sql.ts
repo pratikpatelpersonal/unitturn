@@ -1,5 +1,5 @@
 /**
- * Generates SQL that loads the demo property into a fresh UnitTurn database:
+ * Generates SQL that loads the demo property into a fresh Turnip Crew database:
  * one team, Ariff McLaren (Property Manager) plus four teammates, and the sample units.
  *
  *   DEMO_PW='…' npm run demo-sql > /some/private/place/demo.sql

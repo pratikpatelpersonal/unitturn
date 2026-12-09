@@ -21,14 +21,14 @@ export function Muted({ children, style }: { children: ReactNode; style?: any })
   return <Text style={[s.muted, style]}>{children}</Text>;
 }
 
-/** UnitTurn wordmark: spaced light caps + a thin divider. */
+/** Turnip Crew wordmark: spaced light caps + a thin divider. */
 export function Wordmark({ light, size = 22 }: { light?: boolean; size?: number }) {
   const c = light ? colors.white : colors.navy;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <Text style={{ color: c, fontSize: size, fontWeight: '300', letterSpacing: size * 0.14 }}>UNITTURN</Text>
+      <Text style={{ color: c, fontSize: size, fontWeight: '300', letterSpacing: size * 0.14 }}>TURNIP</Text>
       <View style={{ width: 1, height: size * 0.9, backgroundColor: light ? 'rgba(255,255,255,0.5)' : colors.border, marginHorizontal: 12 }} />
-      <Text style={{ color: light ? 'rgba(255,255,255,0.8)' : colors.teal, fontSize: size * 0.5, letterSpacing: size * 0.1, fontWeight: '400' }}>MAINTENANCE</Text>
+      <Text style={{ color: light ? 'rgba(255,255,255,0.8)' : colors.teal, fontSize: size * 0.5, letterSpacing: size * 0.1, fontWeight: '400' }}>CREW</Text>
     </View>
   );
 }

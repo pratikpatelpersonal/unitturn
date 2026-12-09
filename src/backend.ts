@@ -61,7 +61,7 @@ export async function signIn(email: string, password: string): Promise<string | 
   return error.message;
 }
 
-/** Call one of UnitTurn's server functions; returns its JSON, or { error } with a readable message. */
+/** Call one of Turnip Crew's server functions; returns its JSON, or { error } with a readable message. */
 async function callFn(name: string, body: Record<string, unknown>): Promise<any> {
   const { data, error } = await sb!.functions.invoke(name, { body });
   if (!error) return data;

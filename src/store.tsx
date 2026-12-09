@@ -171,7 +171,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const me = useMemo(() => data.users.find((u) => u.id === meId) ?? null, [data.users, meId]);
   const role: Role | null = me ? (me.role === 'manager' && data.viewAs ? data.viewAs : me.role) : null;
   const nameOf = useCallback(
-    (id: string) => (id === 'system' ? 'UnitTurn' : data.users.find((u) => u.id === id)?.name ?? 'Former member'),
+    (id: string) => (id === 'system' ? 'Turnip Crew' : data.users.find((u) => u.id === id)?.name ?? 'Former member'),
     [data.users],
   );
 

@@ -1,5 +1,5 @@
 // Public sign-up: creates the account already confirmed (no email round-trip), so people
-// can start using UnitTurn right away. Either starts a new team (becomes its Property
+// can start using Turnip Crew right away. Either starts a new team (becomes its Property
 // Manager) or joins an existing team with its code (waits for the manager's approval).
 // Team membership and approval are decided by the database trigger, not by this function.
 import { createClient } from 'jsr:@supabase/supabase-js@2';

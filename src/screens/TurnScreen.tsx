@@ -242,7 +242,7 @@ function ProofTab({ turn }: { turn: Turn }) {
 
   const share = () => {
     const lines: string[] = [];
-    lines.push(`UNITTURN · PROOF REPORT`, `Unit ${turn.unit} · ${TYPE_LABEL[turn.type]} · ${fmtDate(turn.date)}`, `Status: ${statusLabel(turn)} · ${progress(turn).done}/${progress(turn).total} tasks`, '');
+    lines.push(`TURNIP CREW · PROOF REPORT`, `Unit ${turn.unit} · ${TYPE_LABEL[turn.type]} · ${fmtDate(turn.date)}`, `Status: ${statusLabel(turn)} · ${progress(turn).done}/${progress(turn).total} tasks`, '');
     STAGES[turn.type].forEach((st) => {
       lines.push(st.label.toUpperCase());
       stageItems(turn, st.key).forEach((i) => lines.push(`  ${i.done ? '[x]' : '[ ]'} ${i.text}${i.done ? ` — ${s.nameOf(i.doneBy!)}, ${fmtTime(i.doneAt!)}, ${i.media.length} proof` : ''}`));
