@@ -84,7 +84,7 @@ export async function reportHash(html: string): Promise<string> {
   }
 }
 
-export interface SendResult { method: ReportLog['method']; note: string }
+export interface SendResult { method: ReportLog['method']; note: string; /** false when the person cancelled, so nothing is logged as sent */ sent?: boolean }
 
 /**
  * Renders the PDF and hands it to the OS mail app with the PDF attached (phones).
@@ -106,14 +106,15 @@ export async function sendReport(html: string, to: string[], subject: string, bo
     if (await MailComposer.isAvailableAsync()) {
       const r = await MailComposer.composeAsync({ recipients: to, subject, body, attachments: [uri] });
       if (r.status === 'sent' || r.status === 'saved' || (r.status as string) === 'undetermined') return { method: 'mail', note: 'Opened in your mail app with the PDF attached.' };
-      return { method: 'mail', note: 'Mail was cancelled.' };
+      return { method: 'mail', note: 'Mail was cancelled. Nothing was sent.', sent: false };
     }
   } catch {}
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
     return { method: 'share', note: 'No mail app is set up, so the PDF was shared instead.' };
   }
-  await Linking.openURL(`mailto:${to.join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+  try { await Linking.openURL(`mailto:${to.join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`); }
+  catch { return { method: 'mail', note: 'No mail app is set up on this phone, so nothing was sent. Use “Preview / save PDF” and share it another way.', sent: false }; }
   return { method: 'mail', note: 'Opened a blank email. Attach the PDF from the share sheet.' };
 }
 

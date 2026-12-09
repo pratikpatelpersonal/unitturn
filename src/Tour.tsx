@@ -24,7 +24,7 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'Tasks, owners and proof',
-    body: 'Tasks can be done in any order, so the crew jumps around as the unit allows. Each has an owner. Tap “Check under-sink plumbing…”, attach a sample photo, and mark it complete.',
+    body: 'Tasks can be done in any order, so the crew jumps around as the unit allows. Each has an owner. Tap “Check under-sink plumbing…”, attach a photo, and mark it complete.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'turn', id: 't_c437', tab: 'checklist' }); },
   },
   {
@@ -39,7 +39,7 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'One thread per unit',
-    body: 'Chat like WhatsApp: ✓ sent, ✓✓ read, blue ✓✓ read by everyone (tap ticks to see who). Like, reply to quote a message, or comment under it. Tags land in that role’s action list.',
+    body: 'Chat like WhatsApp: ✓ sent, ✓✓ read, blue ✓✓ read by everyone (tap ticks to see who). Like, reply to quote a message, or comment under it. Tag a role to flag it for them in the Inbox.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'turn', id: 't_c437', tab: 'thread' }); },
   },
   {
@@ -54,12 +54,12 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'PDF report when a unit is done',
-    body: 'Unit A-122 is complete. Review the report, pick teammates, and email the PDF. Resident names stay out of the PDF by default. In this web demo nothing is actually sent.',
+    body: 'Unit A-122 is complete. Review the report, pick teammates, and email the PDF. Resident names stay out of the PDF by default. In the demo, review it and tap Preview to see the PDF.',
     run: (n) => { n.goTab('turns'); n.push({ name: 'report', turnId: 't_a122' }); },
   },
   {
     title: 'Security, storage and Entrata',
-    body: 'Auto-lock, name masking and the protection roadmap live here. Storage & integrations shows the SharePoint plan for photos and videos, and Entrata, which is planned for later.',
+    body: 'Auto-lock, sessions and name masking live here. Storage & integrations shows the SharePoint plan for photos and videos, and Entrata, which is planned for later.',
     run: (n) => { n.goTab('more'); n.push({ name: 'security' }); },
   },
   {
@@ -79,7 +79,8 @@ export function TourCard({ step, nav, onStep, onClose, raised }: { step: number;
   const last = step === TOUR.length - 1;
   const go = (i: number) => { onStep(i); TOUR[i].run(nav); };
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: raised ? insets.bottom + 62 : insets.bottom + 10, paddingHorizontal: 12, zIndex: 50 }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: raised ? insets.bottom + 62 : insets.bottom + 10, paddingHorizontal: 12, zIndex: 50, alignItems: 'center' }}>
+      <View pointerEvents="box-none" style={{ width: '100%', maxWidth: 560 }}>
       <View style={{ backgroundColor: colors.navyDeep, borderRadius: 16, padding: 16, gap: 8, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, elevation: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text style={{ color: '#9FD0D9', fontSize: 11, fontWeight: '700', letterSpacing: 1.5, flex: 1 }}>GUIDED TOUR · {step + 1}/{TOUR.length}</Text>
@@ -95,6 +96,7 @@ export function TourCard({ step, nav, onStep, onClose, raised }: { step: number;
             <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', letterSpacing: 1 }}>{last ? 'DONE' : 'NEXT'}</Text>
           </Pressable>
         </View>
+      </View>
       </View>
     </View>
   );

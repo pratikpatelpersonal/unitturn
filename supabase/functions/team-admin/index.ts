@@ -64,9 +64,11 @@ Deno.serve(async (req) => {
       if (!name) return reply(400, { error: 'Enter a name.' });
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply(400, { error: 'Enter a valid email address.' });
       if (!ROLES.includes(role)) return reply(400, { error: 'Choose a role.' });
-      const { data: existing } = await admin.from('profiles').select('id').ilike('email', email).maybeSingle();
-      if (existing) return reply(400, { error: 'That email already has a profile.' });
-      const { data: open } = await admin.from('invites').select('id').eq('team_id', me.team_id).ilike('email', email)
+      // An email that already belongs to an active member of a team can't be invited; a deactivated
+      // or team-less login can be (they join with their existing password).
+      const { data: existing } = await admin.from('profiles').select('id, team_id, active').eq('email', email).maybeSingle();
+      if (existing && existing.active && existing.team_id) return reply(400, { error: existing.team_id === me.team_id ? 'That person is already on your team.' : 'That email is already an active member of another team.' });
+      const { data: open } = await admin.from('invites').select('id').eq('team_id', me.team_id).eq('email', email)
         .is('accepted_at', null).is('cancelled_at', null).maybeSingle();
       if (open) return reply(400, { error: 'That person already has an open invite. Resend it instead.' });
       const code = makeCode();

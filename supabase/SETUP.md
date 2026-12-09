@@ -6,13 +6,13 @@
 3. Load the demo property with Ariff McLaren as Property Manager:
    - Generate a strong password for Ariff (never commit it; give it to the owner in chat only).
    - `DEMO_PW='<password>' npm run -s demo-sql > <private path>/demo.sql`, then run that SQL.
-4. Auth settings: Site URL `https://unitturn.netlify.app`; add redirect URL `https://unitturn.netlify.app/**`.
+4. Auth settings: Site URL `https://unitturn.expo.app` (the store info site); add redirect URL `https://unitturn--app.expo.app/**` (the web app).
    Keep "Confirm email" ON.
 5. Put the project URL and anon (publishable) key in `.env` at the repo root (both are public by design;
    the security rules are what protect data):
        EXPO_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co
        EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key>
-   Commit `.env`. Netlify and EAS builds pick it up automatically.
+   Commit `.env`. EAS builds and `expo export` pick it up automatically.
 6. Rebuild + deploy the website, then sign in as Ariff to check units, photos and the audit trail load.
 
 Verified locally against Postgres 16 with Supabase stand-ins: migration + demo data load, and the

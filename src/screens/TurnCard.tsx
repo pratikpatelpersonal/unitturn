@@ -21,7 +21,7 @@ export function TurnCard({ turn, onPress, unread = 0 }: { turn: Turn; onPress: (
         <Pill label={TYPE_LABEL[turn.type]} tone={turn.type === 'move_out' ? 'neutral' : 'teal'} />
       </View>
       <Text style={{ color: colors.muted, fontSize: 13 }}>
-        {turn.plan} · {residentName(turn.person, st.data.settings, st.me?.role === 'manager')}
+        {turn.plan} · {residentName(turn.person, st.data.settings, st.role === 'manager')}
       </Text>
       <Progress pct={done ? 100 : p.pct} tone={done ? 'done' : 'teal'} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

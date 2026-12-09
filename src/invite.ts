@@ -18,7 +18,7 @@ export function inviteEmail(team: string, inviter: string, u: User) {
     `3. Enter this email (${u.email}) and your invite code: ${u.inviteCode}`,
     '4. Choose your own password.',
     '',
-    'The code works once. If it doesn’t, ask your property manager to resend the invite.',
+    'The code works once and expires in 14 days. If it doesn’t work, ask your property manager to resend the invite.',
   ].join('\n');
   return { subject, body };
 }
@@ -28,7 +28,7 @@ export function inviteEmail(team: string, inviter: string, u: User) {
  * Web demo: can't send mail, so the screen shows the email instead.
  * Production: the server sends this automatically (Microsoft Graph sendMail) the moment the PM taps Invite.
  */
-export async function sendInvite(to: string, subject: string, body: string): Promise<'opened' | 'web'> {
+export async function sendInvite(to: string, subject: string, body: string): Promise<'opened' | 'web' | 'failed'> {
   if (Platform.OS === 'web') {
     // Opens the computer's email app (Outlook, Mail, or Gmail if set as the mailto handler).
     try { window.location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; } catch {}
@@ -41,6 +41,6 @@ export async function sendInvite(to: string, subject: string, body: string): Pro
       return 'opened';
     }
   } catch {}
-  await Linking.openURL(`mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
-  return 'opened';
+  try { await Linking.openURL(`mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`); return 'opened'; }
+  catch { return 'failed'; } // no mail app on this phone
 }

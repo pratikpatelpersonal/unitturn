@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, Switch, Text, View } from 'react-native';
 import { fmtTime } from '../format';
 import { buildReportHtml, defaultRecipients, reportHash, savePdf, sendReport, viewableTurn } from '../report';
 import { validEmail } from '../auth';
@@ -15,7 +15,7 @@ export function ReportScreen({ turnId, nav }: { turnId: string; nav: Nav }) {
   const s = useStore();
   const turn = s.data.turns.find((t) => t.id === turnId);
   const cfg = s.data.settings.report;
-  const people = s.data.users.filter((u) => u.active);
+  const people = s.data.users.filter((u) => u.active && u.hash); // joined teammates only (not pending invites)
   const [picked, setPicked] = useState<string[]>(() => defaultRecipients(people, cfg.recipientRoles).map((u) => u.id));
   const [extra, setExtra] = useState<string[]>(cfg.extraEmails);
   const [draft, setDraft] = useState('');
@@ -41,7 +41,7 @@ export function ReportScreen({ turnId, nav }: { turnId: string; nav: Nav }) {
       const h = await html();
       const hash = await reportHash(h);
       const r = await sendReport(h, emails, `Unit ${turn.unit} ${TYPE_LABEL[turn.type]} report: ${DONE_LABEL[turn.type]}`, `Attached is the completion report for Unit ${turn.unit} (${TYPE_LABEL[turn.type]}). Every task, proof photo, issue and sign-off is in the PDF.\n\nSent from ${BRAND}.`);
-      s.logReport(turn.id, emails, r.method, hash);
+      if (r.sent !== false) s.logReport(turn.id, emails, r.method, hash);
       setNote(r.note);
     } catch {
       setErr('Could not build the PDF. Try again.');
@@ -128,14 +128,14 @@ export function ReportScreen({ turnId, nav }: { turnId: string; nav: Nav }) {
               {history.map((r) => (
                 <View key={r.id}>
                   <Text style={{ color: colors.navy, fontSize: 13 }}>{fmtTime(r.at)} · {s.nameOf(r.by)}</Text>
-                  <Text style={{ color: colors.muted, fontSize: 12 }}>{r.method === 'print' ? 'PDF saved' : `${r.to.length} recipient${r.to.length === 1 ? '' : 's'}${r.method === 'demo' ? ' (demo, not delivered)' : ''}`} · fingerprint {r.hash.slice(0, 10)}</Text>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>{r.method === 'print' ? 'PDF opened / saved' : `${r.to.length} recipient${r.to.length === 1 ? '' : 's'}${r.method === 'demo' ? ' (demo, not delivered)' : ''}`} · fingerprint {r.hash.slice(0, 10)}</Text>
                 </View>
               ))}
             </Card>
           </>
         ) : null}
         <Text style={{ color: colors.faint, fontSize: 11, lineHeight: 16 }}>
-          On a phone this opens your mail app with the PDF attached. In production the server emails the report automatically from a shared mailbox when a turn completes.
+          {Platform.OS === 'web' ? 'On a computer the PDF is saved first (choose “Save as PDF” in the print dialog), then your email app opens with the recipients filled in. Attach the saved PDF before sending.' : 'Opens your mail app with the PDF attached. Nothing is sent until you tap Send there.'}
         </Text>
       </Body>
     </Screen>

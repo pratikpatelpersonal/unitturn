@@ -74,10 +74,10 @@ export function HomeScreen({ nav }: { nav: Nav }) {
     <Stat n={cnt(ins, 'going')} label="In progress" tone="teal" onPress={() => nav.goTab('turns')} />
     <Stat n={cnt(ins, 'done')} label="Complete" onPress={() => nav.goTab('turns')} /></>)}</View>);
   const issBlock = (<View style={{ gap: 10, flex: desk ? 4 : undefined }}><Label>Issues</Label>{statRow(<>
-    <Stat n={iss('open')} label="Open" tone={iss('open') ? 'open' : undefined} />
-    <Stat n={iss('in_progress')} label="In progress" />
-    <Stat n={iss('resolved')} label="To verify" tone={iss('resolved') ? 'teal' : undefined} />
-    <Stat n={iss('verified')} label="Verified" /></>)}</View>);
+    <Stat n={iss('open')} label="Open" tone={iss('open') ? 'open' : undefined} onPress={() => nav.goTab('turns')} />
+    <Stat n={iss('in_progress')} label="In progress" onPress={() => nav.goTab('turns')} />
+    <Stat n={iss('resolved')} label="To verify" tone={iss('resolved') ? 'teal' : undefined} onPress={() => nav.goTab('turns')} />
+    <Stat n={iss('verified')} label="Verified" onPress={() => nav.goTab('turns')} /></>)}</View>);
   const dueCard = (
     <Card style={{ flex: desk ? 1 : undefined, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} onPress={() => nav.goTab('turns')}>
       <Text style={{ color: colors.navy, fontSize: 14 }}>Due within 2 days, not done</Text>
@@ -85,7 +85,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
     </Card>
   );
   const waitCard = (
-    <Card style={{ flex: desk ? 1 : undefined, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} onPress={() => actions[0] && go(actions[0])}>
+    <Card style={{ flex: desk ? 1 : undefined, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} onPress={() => (actions[0] ? go(actions[0]) : nav.goTab('turns'))}>
       <Text style={{ color: colors.navy, fontSize: 14 }}>Waiting on {role === 'leasing' || role === 'assistant' ? 'Leasing & Asst. PM' : ROLE_LABEL[role]}</Text>
       <Pill label={String(actions.length)} tone={actions.length ? 'progress' : 'neutral'} />
     </Card>
@@ -122,7 +122,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
             <Text style={{ color: colors.faint, fontSize: 20 }}>›</Text>
           </Pressable>
         ))}
-        {actions.length > maxActions ? <Text style={{ padding: 12, color: colors.muted, fontSize: 12, textAlign: 'center', borderTopWidth: 1, borderTopColor: colors.border }}>+ {actions.length - maxActions} more in Units</Text> : null}
+        {actions.length > maxActions ? <Text style={{ padding: 12, color: colors.muted, fontSize: 12, textAlign: 'center', borderTopWidth: 1, borderTopColor: colors.border }}>+ {actions.length - maxActions} more; open each unit to see them all</Text> : null}
       </Card>
     )}</>);
   const upcomingCard = (<><Label>Coming up</Label>
@@ -131,7 +131,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
         <Pressable key={t.id} onPress={() => nav.push({ name: 'turn', id: t.id })} style={({ pressed }) => ({ padding: 14, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.7 : 1 })}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.navy, fontSize: 15 }}>Unit {t.unit} · {TYPE_LABEL[t.type]}</Text>
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDate(t.date)} · {residentName(t.person, data.settings, me.role === 'manager')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDate(t.date)} · {residentName(t.person, data.settings, role === 'manager')}</Text>
           </View>
           <Pill label={relDay(t.date)} tone={relDay(t.date) === 'Tomorrow' || relDay(t.date) === 'Today' ? 'progress' : 'neutral'} />
         </Pressable>

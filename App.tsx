@@ -1,4 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
+import { lastActivity, touch } from './src/activity';
+import { loadSession } from './src/secure';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { TourCard } from './src/Tour';
@@ -63,14 +66,15 @@ function Shell() {
   const [tour, setTour] = useState<number | null>(null);
   const [intro, setIntro] = useState(true);
   const tourOffered = React.useRef(false);
-  const lastTouch = React.useRef(Date.now());
   const lockMin = store.data.settings.security.autoLockMinutes;
 
-  // Auto-lock: sign out after N minutes without a touch.
+  // Auto-lock after N minutes without a touch; the 12-hour session limit is checked here too.
   useEffect(() => {
-    if (!store.me || !lockMin) return;
-    const iv = setInterval(() => {
-      if (Date.now() - lastTouch.current > lockMin * 60_000) store.lockNow(`Locked after ${lockMin} minutes of inactivity.`);
+    if (!store.me) return;
+    let n = 0;
+    const iv = setInterval(async () => {
+      if (lockMin && Date.now() - lastActivity() > lockMin * 60_000) { store.lockNow(`Locked after ${lockMin} minutes of inactivity.`); return; }
+      if (++n % 4 === 0 && !(await loadSession())) store.lockNow('Your session expired.');
     }, 15_000);
     return () => clearInterval(iv);
   }, [store.me, lockMin]);
@@ -78,7 +82,7 @@ function Shell() {
   // Web: mouse and keyboard count as activity for auto-lock (touch events don't fire on a desktop).
   useEffect(() => {
     if (!isWeb || typeof window === 'undefined') return;
-    const bump = () => { lastTouch.current = Date.now(); };
+    const bump = () => touch();
     const evs = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart'];
     evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     return () => evs.forEach((e) => window.removeEventListener(e, bump));
@@ -86,14 +90,18 @@ function Shell() {
 
   const pop = useCallback(() => setStack((s) => s.slice(0, -1)), []);
 
-  // Web: keep the browser's Back button in step with in-app navigation.
+  // Web: keep the browser's Back button in step with in-app navigation. Each pushed screen is a
+  // history entry carrying its depth, so Back (and Forward, as far as it can) land on the right screen.
   const histDepth = React.useRef(0);
   const suppress = React.useRef(0);
   useEffect(() => {
     if (!isWeb || typeof window === 'undefined') return;
-    const onPop = () => {
+    window.history.replaceState({ d: 0 }, '');
+    const onPop = (e: PopStateEvent) => {
       if (suppress.current > 0) { suppress.current--; return; }
-      if (histDepth.current > 0) { histDepth.current--; setStack((s) => s.slice(0, -1)); }
+      const d = typeof e.state?.d === 'number' ? e.state.d : 0;
+      histDepth.current = d;
+      setStack((s) => (s.length > d ? s.slice(0, d) : s));
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -124,15 +132,23 @@ function Shell() {
     return () => sub.remove();
   }, [stack.length, pop]);
 
-  // Reset navigation on sign-out; offer the guided tour once to the demo account.
+  // Reset navigation on sign-out; offer the guided tour once per device to the demo account (replay from More).
   useEffect(() => {
-    if (!store.me) { setStack([]); setTab('home'); setTour(null); tourOffered.current = false; }
-    else if ((store.me.id === 'u_demo' || store.me.email === 'ariff.mclaren@unitturn.test') && store.data.turns.some((t) => t.id === 't_c437') && !tourOffered.current) { tourOffered.current = true; setTour(0); }
+    if (!store.me) { setStack([]); setTab('home'); setTour(null); tourOffered.current = false; return; }
+    const demo = store.me.id === 'u_demo' || store.me.email === 'ariff.mclaren@unitturn.test';
+    if (!demo || !store.data.turns.some((t) => t.id === 't_c437') || tourOffered.current) return;
+    tourOffered.current = true;
+    const key = 'unitturn.tour.seen.' + store.me.id;
+    AsyncStorage.getItem(key).then((seen) => { if (!seen) { setTour(0); AsyncStorage.setItem(key, '1').catch(() => {}); } }).catch(() => setTour(0));
   }, [store.me, store.data.turns.length]);
+
+  // Web: a page refresh with a live session goes straight to the app (the intro is for first visits).
+  useEffect(() => { if (isWeb && store.ready && store.me) setIntro(false); }, [store.ready]);
 
   if (!store.ready) {
     return (
       <Column>
+        <StatusBar style="light" />
         <View style={{ flex: 1, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', gap: 20 }}>
           <Wordmark light size={26} />
           <ActivityIndicator color="#fff" />
@@ -140,14 +156,15 @@ function Shell() {
       </Column>
     );
   }
-  if (intro) return wide ? <Intro onDone={() => setIntro(false)} /> : <Column><Intro onDone={() => setIntro(false)} /></Column>;
+  if (intro && !(isWeb && store.me)) return <><StatusBar style="light" />{wide ? <Intro onDone={() => setIntro(false)} /> : <Column><Intro onDone={() => setIntro(false)} /></Column>}</>;
   if (store.recovery) return <Column><NewPasswordScreen /></Column>;
   if (!store.me) {
-    lastTouch.current = Date.now();
+    touch();
     if (wide) {
       // Computer: brand panel on the left, sign-in form on the right.
       return (
         <View style={{ flex: 1, flexDirection: 'row', backgroundColor: colors.bg }}>
+          <StatusBar style="light" />
           <View style={{ flex: 1, backgroundColor: colors.navy, padding: 64, justifyContent: 'space-between' }}>
             <Wordmark light size={26} />
             <View style={{ gap: 22, maxWidth: 560 }}>
@@ -165,7 +182,7 @@ function Shell() {
         </View>
       );
     }
-    return <Column><LoginScreen /></Column>;
+    return <Column><StatusBar style="light" /><LoginScreen /></Column>;
   }
 
   const top = stack[stack.length - 1];
@@ -206,10 +223,12 @@ function Shell() {
         )}
       </View>
 
-      {store.syncError ? (
-        <Pressable onPress={store.clearSyncError} style={{ position: 'absolute', top: insets.top + 6, left: 12, right: 12, backgroundColor: colors.open, borderRadius: 10, padding: 12 }}>
-          <Text style={{ color: colors.white, fontSize: 13 }}>Not saved: {store.syncError} (tap to dismiss)</Text>
-        </Pressable>
+      {store.syncError || store.unsaved ? (
+        <View style={{ position: 'absolute', bottom: wide ? 24 : insets.bottom + (top ? 16 : 70), left: wide ? undefined : 12, right: wide ? 24 : 12, maxWidth: 520, backgroundColor: store.unsaved ? colors.open : colors.navyDeep, borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 10, elevation: 6 }}>
+          <Text style={{ flex: 1, color: colors.white, fontSize: 13, lineHeight: 18 }}>{store.unsaved ? `${store.unsaved} change${store.unsaved === 1 ? '' : 's'} not saved yet. ` : ''}{store.syncError ?? ''}</Text>
+          {store.unsaved ? <Pressable onPress={store.retryFailed} hitSlop={8} style={{ backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10 }}><Text style={{ color: colors.white, fontSize: 12, fontWeight: '700' }}>RETRY</Text></Pressable> : null}
+          <Pressable onPress={store.clearSyncError} hitSlop={10} accessibilityLabel="Dismiss"><Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 16 }}>✕</Text></Pressable>
+        </View>
       ) : null}
 
       {tour !== null ? <TourCard step={tour} nav={nav} onStep={setTour} onClose={() => setTour(null)} raised={!top && !wide} /> : null}
@@ -219,6 +238,7 @@ function Shell() {
   if (wide) {
     return (
       <View style={{ flex: 1, flexDirection: 'row', backgroundColor: colors.bg }}>
+        <StatusBar style="dark" />
         <View style={{ width: 236, backgroundColor: colors.navy, paddingVertical: 24, paddingHorizontal: 14, gap: 4 }}>
           <View style={{ paddingHorizontal: 10, marginBottom: 6 }}><Wordmark light size={20} /></View>
           <Text style={{ color: '#9FB3C6', fontSize: 12, paddingHorizontal: 10, marginBottom: 18 }} numberOfLines={1}>{store.data.settings.team.name}</Text>
@@ -249,7 +269,8 @@ function Shell() {
 
   return (
     <Column>
-    <View style={{ flex: 1, backgroundColor: colors.bg }} onTouchStart={() => { lastTouch.current = Date.now(); }}>
+    <StatusBar style="dark" />
+    <View style={{ flex: 1, backgroundColor: colors.bg }} onTouchStart={touch}>
       {body}
       {!top ? (
         <View style={{ flexDirection: 'row', backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.border, paddingBottom: insets.bottom, paddingTop: 8 }}>
@@ -275,7 +296,6 @@ function Shell() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
       <StoreProvider>
         <ViewerProvider>
           <Shell />

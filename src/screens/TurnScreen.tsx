@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { shareText } from '../share';
 import { fmtDate, fmtTime, timeAgo } from '../format';
 import { residentName } from '../settings';
 import { AddProof, MediaStrip, MediaTile, useViewer } from '../media';
@@ -19,7 +20,9 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
   const { data, markRead } = store;
   const turn = data.turns.find((t) => t.id === id);
   const desk = useDesktop(); // computer: the thread sits beside the checklist instead of in a tab
-  const [tab, setTab] = useState<Tab>(desk && initialTab === 'thread' ? 'checklist' : initialTab ?? 'checklist');
+  const [tabState, setTab] = useState<Tab>(initialTab ?? 'checklist');
+  const tab: Tab = desk && tabState === 'thread' ? 'checklist' : tabState; // the thread is docked beside the checklist on a computer
+  const threadScroll = React.useRef<any>(null);
   const [openItem, setOpenItem] = useState<string | null>(null);
   const [reopening, setReopening] = useState(false);
   const [reopenWhy, setReopenWhy] = useState('');
@@ -35,14 +38,14 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
   const p = progress(turn);
   const done = isComplete(turn);
   const issuesOpen = unverifiedIssues(turn).length;
-  const sentReport = [...data.reports].reverse().find((r) => r.turnId === turn.id);
+  const sentReport = [...data.reports].reverse().find((r) => r.turnId === turn.id && r.to.length > 0); // emailed/shared, not just previewed
   const canReport = !!store.role && store.role !== 'maintenance';
 
   const content = (
       <>
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.type === 'move_out' ? 'Outgoing' : 'Incoming'} · {residentName(turn.person, data.settings, store.me?.role === 'manager')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.type === 'move_out' ? 'Outgoing' : 'Incoming'} · {residentName(turn.person, data.settings, store.role === 'manager')}</Text>
             <Text style={{ color: colors.muted, fontSize: 13 }}>{turn.plan}</Text>
           </View>
           <Progress pct={done ? 100 : p.pct} tone={done ? 'done' : 'teal'} />
@@ -72,7 +75,7 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
           </Card>
         ) : null}
 
-        <Segmented<Tab>
+        <View style={desk ? { maxWidth: 640 } : undefined}><Segmented<Tab>
           value={tab}
           onChange={setTab}
           options={[
@@ -82,7 +85,7 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
             ...(desk ? [] : [{ value: 'thread' as Tab, label: 'Thread' }]),
             ...(store.role && canSeeAudit(store.role) ? [{ value: 'audit' as Tab, label: 'Audit' }] : []),
           ]}
-        />
+        /></View>
 
         {tab === 'checklist' && (
           <View style={{ gap: 14 }}>
@@ -145,7 +148,7 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
         )}
 
         {tab === 'proof' && <ProofTab turn={turn} />}
-        {tab === 'thread' && !desk && <ThreadTab turn={turn} />}
+        {tab === 'thread' && !desk && <ThreadTab turn={turn} scrollRef={threadScroll} />}
         {tab === 'audit' && store.role && canSeeAudit(store.role) && <AuditTab turn={turn} />}
       </>
   );
@@ -161,10 +164,10 @@ export function TurnScreen({ id, initialTab, nav }: { id: string; initialTab?: T
               <Text style={{ color: colors.navy, fontSize: 17, fontWeight: '600' }}>Thread</Text>
               <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Everyone on the unit sees this conversation</Text>
             </View>
-            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled"><ThreadTab turn={turn} /></ScrollView>
+            <ScrollView ref={threadScroll} contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled"><ThreadTab turn={turn} scrollRef={threadScroll} /></ScrollView>
           </View>
         </View>
-      ) : <Body>{content}</Body>}
+      ) : <Body scrollRef={tab === 'thread' ? threadScroll : undefined}>{content}</Body>}
 
       <ItemSheet turn={turn} itemId={openItem} onClose={() => setOpenItem(null)} />
     </Screen>
@@ -301,7 +304,7 @@ function ProofTab({ turn }: { turn: Turn }) {
       lines.push('ISSUES');
       turn.issues.forEach((i) => lines.push(`  • ${i.title} (${i.room}) — ${ISSUE_STATUS_LABEL[i.status]}; ${i.before.length} before / ${i.after.length} after${i.verifiedAt ? `; verified by ${s.nameOf(i.verifiedBy!)} ${fmtTime(i.verifiedAt)}` : ''}`));
     }
-    Share.share({ message: lines.join("\n"), title: `Unit ${turn.unit} proof report` }).catch(() => Alert.alert("Sharing isn't available here", "On a phone this opens the share sheet."));
+    shareText(lines.join('\n'), `Unit ${turn.unit} proof report`);
   };
 
   return (
@@ -338,8 +341,10 @@ function Count({ n, l }: { n: number; l: string }) {
 }
 
 // ── Thread ──
-export function ThreadTab({ turn }: { turn: Turn }) {
+export function ThreadTab({ turn, scrollRef }: { turn: Turn; scrollRef?: React.RefObject<any> }) {
   const s = useStore();
+  // Chat opens at the newest message and follows new ones, instead of starting at the oldest.
+  useEffect(() => { const h = setTimeout(() => scrollRef?.current?.scrollToEnd({ animated: true }), 120); return () => clearTimeout(h); }, [turn.id, turn.messages.length]);
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<Role[]>([]);
   const [media, setMedia] = useState<import('../types').DraftMedia[]>([]);
@@ -367,7 +372,7 @@ export function ThreadTab({ turn }: { turn: Turn }) {
   return (
     <View style={{ gap: 12 }}>
       <Text style={{ color: colors.faint, fontSize: 11, textAlign: 'center' }}>✓ sent · ✓✓ read by some · <Text style={{ color: colors.read }}>✓✓</Text> read by everyone</Text>
-      {turn.messages.length === 0 ? <Empty title="No messages yet" body="Use the thread to coordinate. Tag a team so it lands in their action list." /> : null}
+      {turn.messages.length === 0 ? <Empty title="No messages yet" body="Use the thread to coordinate. Tag a role to flag the message for them in the Inbox." /> : null}
       {turn.messages.map((m) => {
         if (m.system) {
           return (
@@ -458,7 +463,7 @@ export function ThreadTab({ turn }: { turn: Turn }) {
             <Chip key={x} label={'@' + ROLE_LABEL[x]} on={mentions.includes(x)} onPress={() => setMentions(mentions.includes(x) ? mentions.filter((y) => y !== x) : [...mentions, x])} />
           ))}
         </View>
-        <TextInput value={text} onChangeText={setText} placeholder={replyTo ? 'Write your reply…' : 'Message the team…'} placeholderTextColor={colors.faint} multiline style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 60, color: colors.navy, textAlignVertical: 'top' }} />
+        <TextInput value={text} onChangeText={setText} placeholder={replyTo ? 'Write your reply…' : 'Message the team…'} placeholderTextColor={colors.faint} multiline onKeyPress={(e) => { const ne: any = e.nativeEvent; if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey) { (e as any).preventDefault?.(); if (text.trim() || media.length) send(); } }} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: 12, minHeight: 60, color: colors.navy, textAlignVertical: 'top' }} />
         {media.length ? <Text style={{ color: colors.teal, fontSize: 12 }}>{media.length} attachment{media.length > 1 ? 's' : ''} ready</Text> : null}
         <AddProof onAdd={(x) => setMedia([...media, ...x])} />
         <Btn label={replyTo ? 'Send reply' : 'Send'} onPress={send} disabled={!text.trim() && media.length === 0} />
@@ -467,7 +472,7 @@ export function ThreadTab({ turn }: { turn: Turn }) {
   );
 }
 
-// ── Audit trail (PM, Assistant PM, Leasing) ──
+// ── Audit trail (everyone on the team) ──
 function AuditTab({ turn }: { turn: Turn }) {
   const s = useStore();
   const [f, setF] = useState<'all' | 'view' | 'update'>('all');
@@ -480,7 +485,7 @@ function AuditTab({ turn }: { turn: Turn }) {
   const share = () => {
     const lines = [`UNIT ${turn.unit} · AUDIT TRAIL`, `${TYPE_LABEL[turn.type]} · exported ${fmtTime(Date.now())}`, ''];
     [...turn.audit].reverse().forEach((a) => lines.push(`${fmtTime(a.at)} · ${s.nameOf(a.by)} (${ROLE_LABEL[a.as]}) · ${a.kind === 'view' ? 'VIEW' : 'UPDATE'} · ${a.action}${a.detail ? ` — ${a.detail}` : ''}`));
-    Share.share({ message: lines.join('\n'), title: `Unit ${turn.unit} audit trail` }).catch(() => Alert.alert('Sharing isn’t available here', 'On a phone this opens the share sheet.'));
+    shareText(lines.join('\n'), `Unit ${turn.unit} audit trail`);
   };
 
   return (

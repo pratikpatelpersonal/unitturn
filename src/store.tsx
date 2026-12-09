@@ -4,7 +4,7 @@ import { hashPassword, newSalt, validatePassword, validEmail } from './auth';
 import { buildSeed } from './seed';
 import * as api from './backend';
 import { remoteEnabled } from './backend';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { clearSession, loadSession, saveSession } from './secure';
 import { mergeSettings } from './settings';
 import {
@@ -80,6 +80,9 @@ interface Store {
   finishRecovery: (password: string) => Promise<Result>;
   approveUser: (id: string, approve: boolean) => void;
   refresh: () => Promise<void>;
+  /** Changes that failed to save (offline, etc.); retried on tap and when the app comes back. */
+  unsaved: number;
+  retryFailed: () => void;
 }
 
 const empty: AppData = { users: [], turns: [], reads: {}, viewAs: null, settings: mergeSettings(), reports: [], version: 1 };
@@ -109,6 +112,24 @@ function inviteCode(): string {
   return s.slice(0, 4) + '-' + s.slice(4);
 }
 
+/** Invite codes are typed in all sorts of ways: "abcd1234", "ABCD-1234", "abcd 1234" all mean ABCD-1234. */
+export function normalizeCode(code: string): string {
+  const c = code.replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4)}` : c;
+}
+
+/** Plain-English version of a save error (the raw database text is not for users). */
+function friendly(e: unknown): string {
+  const m = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : '';
+  if (!m || /network|fetch|load failed|timed? ?out|socket|offline/i.test(m)) return 'Could not reach the server. Check your connection.';
+  if (/row-level security|permission|not allowed|403|401|JWT/i.test(m)) return 'You don’t have permission for that, or your session ended. Sign in again if it keeps happening.';
+  if (/kept changing/i.test(m)) return m;
+  if (/duplicate|already exists/i.test(m)) return 'That was already saved.';
+  if (/payload|too large|413|exceeded the maximum/i.test(m)) return 'That file is too large to upload (limit 100 MB).';
+  if (/multiple \(or no\) rows|JSON object requested/i.test(m)) return 'That unit no longer exists on the server. Refresh to see the latest.';
+  return m.length > 140 ? 'Something went wrong while saving.' : m;
+}
+
 function sys(text: string, mentions: Role[] = []): Message {
   return { id: uid(), by: 'system', at: Date.now(), text, mentions, system: true, media: [] };
 }
@@ -126,7 +147,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const resetCodes = useRef<Record<string, { code: string; until: number; tries: number }>>({});
   const [lockNotice, setLockNotice] = useState<string | null>(null);
   setActiveSettings(data.settings);
-  const fail = (e: unknown) => setSyncError(e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : 'Could not save. Check your connection.');
+  const fail = (e: unknown) => setSyncError(friendly(e));
+  // Saves that failed (no signal, server hiccup). Kept so they can be retried instead of silently lost.
+  const failedJobs = useRef<(() => Promise<void>)[]>([]);
+  const [unsaved, setUnsaved] = useState(0);
+  const pendingSaves = useRef(new Map<string, number>()); // turnId -> saves in flight
+  const settingsRef = useRef(data.settings); // always current, even between synchronous updates
+  useEffect(() => { settingsRef.current = data.settings; }, [data.settings]);
+  const settingsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const codeReset = useRef(false); // true while a "forgot password" code is being checked
+  const signingOut = useRef(false);
+  const retryFailed = useCallback(() => {
+    const jobs = failedJobs.current; failedJobs.current = []; setUnsaved(0); setSyncError(null);
+    jobs.forEach((j) => { j().catch(() => {}); });
+  }, []);
 
   /** Load everything for the signed-in member's team (backend mode). */
   const loadRemote = useCallback(async (): Promise<Result> => {
@@ -135,7 +169,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!prof.approved) { await api.signOut(); return 'Your profile is waiting for your property manager to approve it.'; }
     if (!prof.active) { await api.signOut(); return 'This account has been deactivated. Contact your property manager.'; }
     const t = await api.loadTeam();
-    if (!t.team) { await api.signOut(); return 'Your account is not linked to a team yet. Ask your property manager for the team code.'; }
+    if (!t.team) { await api.signOut(); return 'Your account is not linked to a team yet. Ask your property manager for an invite.'; }
     setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team, settings: mergeSettings(t.team!.settings), viewAs: null }));
     setMeId(prof.id);
     return null;
@@ -149,6 +183,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const reloadTurn = (id: string) => {
       clearTimeout(pending.get(id));
       pending.set(id, setTimeout(async () => {
+        // Our own save is still in flight for this unit: wait, or the server copy would overwrite it.
+        if ((pendingSaves.current.get(id) ?? 0) > 0) { reloadTurn(id); return; }
         try {
           const t = await api.loadTurn(id);
           setData((d) => {
@@ -160,24 +196,43 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }, 250));
     };
     const reloadPeople = async () => {
-      try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users, reads: t.reads })); } catch (e) { fail(e); }
+      try {
+        const users = await api.loadPeople();
+        const mine = users.find((u) => u.id === meId);
+        if (mine && !mine.active) { store.lockNow('This account has been deactivated. Contact your property manager.'); return; }
+        setData((d) => ({ ...d, users }));
+      } catch (e) { fail(e); }
     };
+    const reloadReads = async () => { try { const reads = await api.loadReads(); setData((d) => ({ ...d, reads })); } catch {} };
     const reloadTeam = async () => {
-      try { const t = await api.loadTeam(); if (t.team) setData((d) => ({ ...d, team: t.team, settings: mergeSettings(t.team!.settings) })); } catch (e) { fail(e); }
+      try { const t = await api.loadTeamInfo(); if (t) setData((d) => ({ ...d, team: t, settings: mergeSettings(t.settings) })); } catch (e) { fail(e); }
     };
-    const off = api.subscribe(teamId, { turn: reloadTurn, people: reloadPeople, team: reloadTeam });
-    return () => { off(); pending.forEach(clearTimeout); };
+    const off = api.subscribe(teamId, { turn: reloadTurn, people: reloadPeople, reads: reloadReads, team: reloadTeam, status: (st) => { if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSyncError('Live updates paused. Teammates’ changes may be delayed until the connection is back.'); } });
+    // Coming back from the background: catch up on anything missed and retry failed saves.
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { store.refresh(); retryFailed(); } });
+    return () => { off(); sub.remove(); pending.forEach(clearTimeout); };
   }, [teamId, meId]);
 
   // ── boot ──
   useEffect(() => {
     (async () => {
       if (remoteEnabled) {
-        api.sb!.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') setRecovery(true); });
+        api.sb!.auth.onAuthStateChange((event) => {
+          // A code-based reset also fires PASSWORD_RECOVERY; that flow handles itself.
+          if (event === 'PASSWORD_RECOVERY' && !codeReset.current) setRecovery(true);
+          if (event === 'SIGNED_OUT' && !signingOut.current) { setMeId((id) => { if (id) { setData(empty); clearSession(); setLockNotice('You were signed out. Sign in again to continue.'); } return null; }); }
+        });
         try {
           if (await api.currentProfile()) {
             // Sessions expire after 12 hours (the marker lives in the phone's Keychain / Keystore).
-            if (await loadSession()) { const e = await loadRemote(); if (e) setLockNotice(e); }
+            if (await loadSession()) {
+              let e: Result = null;
+              for (let i = 0; i < 3; i++) {
+                try { e = await loadRemote(); break; }
+                catch (err) { e = 'Could not reach the server. Check your connection and sign in again.'; await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
+              }
+              if (e) { await api.signOut(); setLockNotice(e); }
+            }
             else { await api.signOut(); setLockNotice('Your session expired.'); }
           }
         } catch (e) { fail(e); }
@@ -219,7 +274,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     id: uid(), at: Date.now(), by: meId ?? 'unknown', as: role ?? 'manager', kind, action, detail,
   });
 
-  const mapTurn = useCallback((turnId: string, fn: (t: Turn) => Turn) => {
+  const mapTurn = useCallback((turnId: string, fn: (t: Turn) => Turn, force = false) => {
     const before = dataRef.current.turns.find((t) => t.id === turnId);
     setData((d) => ({ ...d, turns: d.turns.map((t) => (t.id === turnId ? fn(t) : t)) }));
     const team = dataRef.current.team?.id;
@@ -230,14 +285,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const added = after.audit.filter((a) => !before.audit.some((b) => b.id === a.id));
     const { audit: _x, ...b0 } = before;
     const { audit: _y, ...a0 } = after;
-    const docChanged = JSON.stringify(b0) !== JSON.stringify(a0);
-    // Saves for one unit run strictly in order.
+    const docChanged = force || JSON.stringify(b0) !== JSON.stringify(a0);
+    const save = async () => {
+      if (docChanged) await api.updateTurn(turnId, fn);
+      await api.appendAudit(team, turnId, added);
+    };
+    // Saves for one unit run strictly in order. A failed save is kept for retry, not dropped.
     const prev = saveQueue.current.get(turnId) ?? Promise.resolve();
+    pendingSaves.current.set(turnId, (pendingSaves.current.get(turnId) ?? 0) + 1);
     const job = prev.then(async () => {
-      try {
-        if (docChanged) await api.updateTurn(turnId, fn);
-        await api.appendAudit(team, turnId, added);
-      } catch (e) { fail(e); }
+      try { await save(); }
+      catch (e) {
+        const retry = async () => {
+          pendingSaves.current.set(turnId, (pendingSaves.current.get(turnId) ?? 0) + 1);
+          try { await save(); } catch (err) { failedJobs.current.push(retry); setUnsaved(failedJobs.current.length); fail(err); }
+          finally { pendingSaves.current.set(turnId, (pendingSaves.current.get(turnId) ?? 1) - 1); }
+        };
+        failedJobs.current.push(retry); setUnsaved(failedJobs.current.length); fail(e);
+      } finally { pendingSaves.current.set(turnId, (pendingSaves.current.get(turnId) ?? 1) - 1); }
     });
     saveQueue.current.set(turnId, job);
   }, []);
@@ -259,11 +324,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const uploadMedia = (turnId: string, media: Media[]) => {
     const team = dataRef.current.team?.id;
     if (!remoteEnabled || !team) return;
-    media.forEach(async (m) => {
-      try {
-        const ref = await api.uploadMedia(team, m);
-        if (ref) mapTurn(turnId, (t) => replaceMediaUri(t, m.id, ref));
-      } catch (e) { fail(e); }
+    media.forEach((m) => {
+      const up = async () => {
+        try {
+          const ref = await api.uploadMedia(team, m);
+          // Always write the swap: the local copy may have been replaced by a server reload meanwhile.
+          if (ref) mapTurn(turnId, (t) => replaceMediaUri(t, m.id, ref), true);
+        } catch (e) { failedJobs.current.push(up); setUnsaved(failedJobs.current.length); fail(e); }
+      };
+      up();
     });
   };
 
@@ -290,11 +359,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     syncError,
     clearSyncError: () => setSyncError(null),
     recovery,
+    unsaved,
+    retryFailed,
 
     async refresh() {
       if (!remoteEnabled || !meId) return;
-      try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team })); }
-      catch (e) { fail(e); }
+      if ([...pendingSaves.current.values()].some((n) => n > 0)) return; // don't overwrite saves in flight
+      try {
+        const t = await api.loadTeam();
+        const mine = t.users.find((u) => u.id === meId);
+        if (mine && !mine.active) { store.lockNow('This account has been deactivated. Contact your property manager.'); return; }
+        setData((d) => ({ ...d, users: t.users, turns: t.turns, reads: t.reads, team: t.team, settings: t.team ? mergeSettings(t.team.settings) : d.settings }));
+      } catch (e) { fail(e); }
     },
 
     async finishRecovery(password) {
@@ -304,7 +380,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (e) return e;
       setRecovery(false);
       if (Platform.OS === 'web' && typeof window !== 'undefined') window.history.replaceState(null, '', '/');
-      return loadRemote();
+      const r = await loadRemote();
+      if (!r) { setLockNotice(null); saveSession('remote'); }
+      return r;
     },
 
 
@@ -332,9 +410,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (pwErr) return pwErr;
       if (!code.trim()) return 'Enter the code from your email.';
       if (remoteEnabled) {
-        const e = await api.resetWithCode(email, code, password);
-        if (e) return e;
+        codeReset.current = true;
+        const e = await api.resetWithCode(email, code, password).finally(() => { setTimeout(() => { codeReset.current = false; }, 2000); });
         setRecovery(false);
+        if (e) return e;
         try {
           const r = await loadRemote();
           if (!r) { setLockNotice(null); saveSession('remote'); }
@@ -391,6 +470,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     logout() {
+      signingOut.current = true; setTimeout(() => { signingOut.current = false; }, 3000);
       if (remoteEnabled) { api.signOut(); setData(empty); }
       setMeId(null);
       clearSession();
@@ -399,6 +479,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     lockNow(reason) {
+      signingOut.current = true; setTimeout(() => { signingOut.current = false; }, 3000);
       if (remoteEnabled) { api.signOut(); setData(empty); }
       setMeId(null);
       clearSession();
@@ -444,7 +525,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (remoteEnabled) {
         const r = await api.invite({ action: 'invite', name: u.name.trim(), email: u.email.trim().toLowerCase(), role: u.role, title });
         if (r.error) return r;
-        try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (e) { fail(e); }
+        try { const users = await api.loadPeople(); setData((d) => ({ ...d, users })); } catch (e) { fail(e); }
         return r;
       }
       const user: User = {
@@ -461,7 +542,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!userId.startsWith(api.INVITE_PREFIX)) return { error: 'That person has already joined.' };
         const r = await api.invite({ action: 'resend_invite', invite_id: userId.slice(api.INVITE_PREFIX.length) });
         if (r.error) return r;
-        try { const t = await api.loadTeam(); setData((d) => ({ ...d, users: t.users })); } catch (e) { fail(e); }
+        try { const users = await api.loadPeople(); setData((d) => ({ ...d, users })); } catch (e) { fail(e); }
         return r;
       }
       setData((d) => ({ ...d, users: d.users.map((x) => (x.id === userId && !x.hash ? { ...x, inviteCode: inviteCode(), invitedAt: Date.now(), invitedBy: me.id } : x)) }));
@@ -473,7 +554,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const pwErr = validatePassword(password);
       if (pwErr) return pwErr;
       if (remoteEnabled) {
-        const e = await api.acceptInvite(email, code.trim().toUpperCase(), password);
+        const e = await api.acceptInvite(email, normalizeCode(code), password);
         if (e) return e;
         const e2 = await api.signIn(email, password);
         if (e2) return e2;
@@ -482,7 +563,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return l;
       }
       const user = dataRef.current.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
-      if (!user || user.hash || !user.inviteCode || user.inviteCode !== code.trim().toUpperCase()) return 'That email and invite code don’t match. Check the invite email or ask your property manager to resend it.';
+      if (!user || user.hash || !user.inviteCode || user.inviteCode !== normalizeCode(code)) return 'That email and invite code don’t match. Check the invite email or ask your property manager to resend it.';
       if (!user.active) return 'This invite was cancelled. Contact your property manager.';
       const salt = newSalt();
       const hash = await hashPassword(password, salt);
@@ -495,10 +576,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     updateSettings(fn) {
       if (me?.role !== 'manager') return;
-      const next = fn(dataRef.current.settings);
+      const next = fn(settingsRef.current);
+      settingsRef.current = next; // so several changes in a row build on each other
       setData((d) => ({ ...d, settings: next }));
       const team = dataRef.current.team?.id;
-      if (remoteEnabled && team) api.saveSettings(team, next).catch(fail);
+      if (!remoteEnabled || !team) return;
+      if (settingsSaveTimer.current) clearTimeout(settingsSaveTimer.current);
+      settingsSaveTimer.current = setTimeout(() => { api.saveSettings(team, settingsRef.current).catch(fail); }, 250);
     },
 
     setProofRule(type, idx, rule) {
@@ -575,7 +659,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     createTurn(t) {
-      if (!role || !canStartTurn(role)) return { error: 'Only leasing agents or property managers can start a turn.' };
+      if (!role || !canStartTurn(role)) return { error: 'Only leasing agents, assistant PMs or property managers can start a turn.' };
       if (!t.unit.trim()) return { error: 'Enter a unit number.' };
       if (dataRef.current.turns.some((x) => x.unit.toLowerCase() === t.unit.trim().toLowerCase() && !isComplete(x))) {
         return { error: `Unit ${t.unit.trim()} already has an active turn.` };
@@ -632,10 +716,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!proofOk(item, rule)) return rule.proof === 'video' ? 'Attach a video as proof first.' : rule.proof === 'photo' ? 'Attach a photo as proof first.' : 'Attach a photo or video as proof first.';
       const skipped = rule.proof !== 'none' && !proofMet(item, rule);
       mapTurn(turnId, (t) => {
+        const cur = t.items.find((i) => i.id === itemId);
+        if (!cur || cur.done || lockReason(t, cur)) return t; // already done, or locked on the server's copy
         const next: Turn = {
           ...t,
           items: t.items.map((i) => (i.id === itemId ? { ...i, done: true, doneBy: me.id, doneAs: role, doneAt: Date.now(), note: note?.trim() || undefined } : i)),
-          audit: [...t.audit, aud('update', 'Completed task', skipped ? `${item.text} (without ${proofLabel(rule).toLowerCase()})` : item.text)],
+          audit: [...t.audit, aud('update', 'Completed task', skipped ? `${item.text} (proof skipped: ${proofLabel(rule).toLowerCase()})` : item.text)],
         };
         return withStageMessages(t, next);
       });
@@ -724,15 +810,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       let mentions: Role[] = [];
       const now = Date.now();
       if (action === 'start') {
-        if (!fixer) return 'Only the maintenance crew can start work on an issue.';
+        if (!fixer) return 'Only the maintenance crew (or the property manager) can start work on an issue.';
+        if (issue.status !== 'open') return 'Work on this issue has already started.';
         status = 'in_progress';
         patch.startedAt = now;
         patch.startedBy = me.id;
         text = `${me.name} started work on “${issue.title}”.`;
         auditAction = 'Started work on issue';
       } else if (action === 'resolve') {
-        if (!fixer) return 'Only the maintenance crew can mark an issue fixed.';
+        if (!fixer) return 'Only the maintenance crew (or the property manager) can mark an issue fixed.';
+        if (issue.status === 'resolved' || issue.status === 'verified') return 'This issue is already marked fixed.';
         if (issue.after.length === 0) return 'Attach an “after” photo or video as proof of the fix.';
+        if (issue.sentBackAt && !issue.after.some((m) => m.at > issue.sentBackAt!)) return 'This fix was sent back. Attach a new “after” photo or video of the finished repair.';
         status = 'resolved';
         patch.resolvedAt = now;
         patch.resolvedBy = me.id;
@@ -742,6 +831,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         mentions = ['leasing', 'assistant'];
       } else if (action === 'verify') {
         if (!checker) return 'Leasing agents, assistant PMs and property managers verify fixes.';
+        if (issue.status !== 'resolved') return issue.status === 'verified' ? 'This fix is already verified.' : 'The crew hasn’t marked this fixed yet.';
         status = 'verified';
         patch.verifiedAt = now;
         patch.verifiedBy = me.id;
@@ -756,6 +846,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         patch.resolvedBy = undefined;
         patch.verifiedAt = undefined;
         patch.verifiedBy = undefined;
+        patch.sentBackAt = now;
         const why = note?.trim();
         text = wasVerified
           ? `${me.name} reopened “${issue.title}”${why ? `: ${why}` : '.'}`
@@ -764,6 +855,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         mentions = ['maintenance'];
       }
       mapTurn(turnId, (t) => {
+        // Re-applied on the server's copy: if a teammate already moved the issue on, leave it alone.
+        if (t.issues.find((x) => x.id === issueId)?.status !== issue.status) return t;
         const next: Turn = {
           ...t,
           issues: t.issues.map((x) => (x.id === issueId ? { ...x, ...patch, status } : x)),

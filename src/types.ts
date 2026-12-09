@@ -91,6 +91,8 @@ export interface Issue {
   resolvedBy?: string;
   verifiedAt?: number;
   verifiedBy?: string;
+  /** Set when a fix was sent back; a new "after" photo is needed before it can be marked fixed again. */
+  sentBackAt?: number;
 }
 
 export interface Message {

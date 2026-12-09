@@ -137,6 +137,13 @@ export async function setNewPassword(next: string): Promise<string | null> {
 }
 
 // ── data ──
+const INVITES_Q = () => sb!.from('invites').select('id,email,name,role,title,code,invited_by,invited_at').is('accepted_at', null).is('cancelled_at', null).order('invited_at');
+const readsMap = (rows: { user_id: string; turn_id: string; at: string }[]) => {
+  const r: Record<string, number> = {};
+  for (const x of rows) r[`${x.user_id}:${x.turn_id}`] = Date.parse(x.at);
+  return r;
+};
+
 export async function loadTeam(): Promise<{ team: TeamInfo | null; users: User[]; turns: Turn[]; reads: Record<string, number> }> {
   const [team, profiles, turns, audit, reads, invites] = await Promise.all([
     sb!.from('teams').select('id,name,join_code,settings').maybeSingle(),
@@ -144,18 +151,40 @@ export async function loadTeam(): Promise<{ team: TeamInfo | null; users: User[]
     sb!.from('turns').select('id,team_id,doc,version').order('created_at', { ascending: false }),
     sb!.from('audit').select('*').order('at'),
     sb!.from('reads').select('*'),
-    sb!.from('invites').select('id,email,name,role,title,code,invited_by,invited_at').is('accepted_at', null).is('cancelled_at', null).order('invited_at'),
+    INVITES_Q(),
   ]);
+  // A failed query must not look like an empty team (that would sign the person out).
+  for (const r of [team, profiles, turns, audit, reads, invites]) if (r.error) throw r.error;
   const byTurn: Record<string, AuditEntry[]> = {};
   for (const a of (audit.data ?? []) as AuditRow[]) (byTurn[a.turn_id] ??= []).push(toAudit(a));
-  const r: Record<string, number> = {};
-  for (const x of (reads.data ?? []) as { user_id: string; turn_id: string; at: string }[]) r[`${x.user_id}:${x.turn_id}`] = Date.parse(x.at);
   return {
     team: team.data ? { id: team.data.id, name: team.data.name, joinCode: team.data.join_code, settings: { ...(team.data.settings ?? {}), team: { name: team.data.name } } } : null,
     users: [...((profiles.data ?? []) as ProfileRow[]).map(toUser), ...((invites.data ?? []) as InviteRow[]).map(inviteToUser)],
     turns: ((turns.data ?? []) as TurnRow[]).map((t) => ({ ...t.doc, id: t.id, audit: byTurn[t.id] ?? [] })),
-    reads: r,
+    reads: readsMap((reads.data ?? []) as any),
   };
+}
+
+/** Just the people (profiles + pending invites): used when a teammate joins or an invite changes. */
+export async function loadPeople(): Promise<User[]> {
+  const [profiles, invites] = await Promise.all([sb!.from('profiles').select('*').order('created_at'), INVITES_Q()]);
+  if (profiles.error) throw profiles.error;
+  if (invites.error) throw invites.error;
+  return [...((profiles.data ?? []) as ProfileRow[]).map(toUser), ...((invites.data ?? []) as InviteRow[]).map(inviteToUser)];
+}
+
+/** Just the read markers: used when someone reads a thread. */
+export async function loadReads(): Promise<Record<string, number>> {
+  const { data, error } = await sb!.from('reads').select('*');
+  if (error) throw error;
+  return readsMap((data ?? []) as any);
+}
+
+/** Just the team row (name + settings). */
+export async function loadTeamInfo(): Promise<TeamInfo | null> {
+  const { data, error } = await sb!.from('teams').select('id,name,join_code,settings').maybeSingle();
+  if (error) throw error;
+  return data ? { id: data.id, name: data.name, joinCode: data.join_code, settings: { ...(data.settings ?? {}), team: { name: data.name } } } : null;
 }
 
 export async function loadTurn(id: string): Promise<Turn | null> {
@@ -206,32 +235,37 @@ export const updateProfile = (id: string, patch: Partial<Pick<ProfileRow, 'appro
   sb!.from('profiles').update(patch).eq('id', id);
 
 /** Live updates: any change to this team's units, audit trail or people. */
-export function subscribe(teamId: string, on: { turn: (id: string) => void; people: () => void; team: () => void }) {
+export function subscribe(teamId: string, on: { turn: (id: string) => void; people: () => void; reads: () => void; team: () => void; status?: (status: string) => void }) {
+  const turnId = (p: any) => p?.new?.id ?? p?.old?.id ?? p?.new?.turn_id;
   const ch = sb!
     .channel('team-' + teamId)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'turns', filter: `team_id=eq.${teamId}` }, (p: any) => on.turn((p.new?.id ?? p.old?.id) as string))
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit', filter: `team_id=eq.${teamId}` }, (p: any) => on.turn(p.new.turn_id as string))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'turns', filter: `team_id=eq.${teamId}` }, (p: any) => { const id = turnId(p); if (id) on.turn(id); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit', filter: `team_id=eq.${teamId}` }, (p: any) => { const id = p?.new?.turn_id; if (id) on.turn(id); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `team_id=eq.${teamId}` }, () => on.people())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'invites', filter: `team_id=eq.${teamId}` }, () => on.people())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'reads' }, () => on.people())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reads' }, () => on.reads())
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'teams', filter: `id=eq.${teamId}` }, () => on.team())
-    .subscribe();
+    .subscribe((status) => { on.status?.(status); });
   return () => { sb!.removeChannel(ch); };
 }
 
 // ── proof media ──
 /** Upload a local photo/video; returns the sb:// reference stored in the record. */
+const EXT_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm', '3gp': 'video/3gpp' };
+const TYPE_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT_TYPES).map(([e, t]) => [t, e]));
 export async function uploadMedia(teamId: string, m: Media): Promise<string | null> {
   if (!m.uri || m.uri.startsWith(REMOTE_PREFIX)) return null;
-  const ext = m.kind === 'video' ? 'mp4' : 'jpg';
-  const path = `${teamId}/${m.id}.${ext}`;
-  const blob = await (await fetch(m.uri)).blob(); // web uploads keep their real type (e.g. .mov, .png)
-  const body = await blob.arrayBuffer();
-  const { error } = await sb!.storage.from(BUCKET).upload(path, body, {
-    contentType: blob.type || (m.kind === 'video' ? 'video/mp4' : 'image/jpeg'),
-    upsert: true,
-  });
-  if (error) throw error;
+  // Read the file as bytes. (Response.blob() exists on the web but React Native's Blob has no
+  // arrayBuffer(), so go straight to arrayBuffer(), which works on iOS, Android and the web.)
+  const res = await fetch(m.uri);
+  const body = await res.arrayBuffer();
+  const fromExt = EXT_TYPES[(m.uri.split('?')[0].split('.').pop() ?? '').toLowerCase()];
+  const header = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+  const fallback = m.kind === 'video' ? 'video/mp4' : 'image/jpeg';
+  const type = header && header !== 'application/octet-stream' ? header : fromExt ?? fallback;
+  const path = `${teamId}/${m.id}.${TYPE_EXT[type] ?? (m.kind === 'video' ? 'mp4' : 'jpg')}`;
+  const { error } = await sb!.storage.from(BUCKET).upload(path, body, { contentType: type });
+  if (error && !/already exists|duplicate/i.test(error.message)) throw error; // a retry of a finished upload is fine
   return REMOTE_PREFIX + path;
 }
 

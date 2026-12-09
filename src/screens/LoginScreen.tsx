@@ -75,12 +75,12 @@ export function LoginScreen() {
                 {reset === 'email' ? 'Enter the email you sign in with. We’ll send you a 6-digit code.' : 'Enter the code from the email and choose a new password.'}
               </Text>
               {notice ? <Text style={{ color: colors.navy, backgroundColor: colors.tealSoft, padding: 10, borderRadius: 8, fontSize: 13, lineHeight: 18 }}>{notice}</Text> : null}
-              <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="you@company.com" textContentType="username" editable={reset === 'email'} error={reset === 'email' ? error : null} />
+              <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="you@company.com" textContentType="username" autoComplete="email" editable={reset === 'email'} error={reset === 'email' ? error : null} />
               {reset === 'code' ? (
                 <>
                   <Field label="Code from the email" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" placeholder="123456" textContentType="oneTimeCode" />
                   <View>
-                    <Field label="New password" value={password} onChangeText={setPassword} secureTextEntry={!show} autoCapitalize="none" placeholder="8+ characters, letters and a number" textContentType="newPassword" error={error} onSubmitEditing={() => code && password && finishReset()} />
+                    <Field label="New password" value={password} onChangeText={setPassword} secureTextEntry={!show} autoCapitalize="none" placeholder="8+ characters, letters and a number" textContentType="newPassword" autoComplete="new-password" error={error} onSubmitEditing={() => code && password && finishReset()} />
                     <Pressable onPress={() => setShow(!show)} style={{ position: 'absolute', right: 12, top: 31, padding: 4 }}>
                       <Text style={{ color: colors.teal, fontSize: 12, fontWeight: '600' }}>{show ? 'HIDE' : 'SHOW'}</Text>
                     </Pressable>
@@ -106,7 +106,7 @@ export function LoginScreen() {
               options={[{ value: 'signin', label: 'Sign in' }, { value: 'join', label: 'Join with invite' }, { value: 'start', label: 'Start a team' }]}
             />
             {lockNotice && mode === 'signin' ? (
-              <Text style={{ color: colors.progress, backgroundColor: colors.progressSoft, padding: 10, borderRadius: 8, fontSize: 13 }}>🔒 {lockNotice} Sign in again to continue.</Text>
+              <Text style={{ color: colors.progress, backgroundColor: colors.progressSoft, padding: 10, borderRadius: 8, fontSize: 13 }}>🔒 {lockNotice}{/deactivated|invite/i.test(lockNotice) ? '' : ' Sign in again to continue.'}</Text>
             ) : null}
 
             {mode === 'join' ? (
@@ -118,7 +118,7 @@ export function LoginScreen() {
 
             {mode === 'start' ? <Field label="Team / property name" value={team} onChangeText={setTeam} placeholder="e.g. Oak Ridge Apartments" autoCapitalize="words" /> : null}
             {mode === 'start' ? <Field label="Your full name" value={name} onChangeText={setName} placeholder="Jordan Lee" autoCapitalize="words" /> : null}
-            <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="you@company.com" textContentType="username" />
+            <Field label="Work email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="you@company.com" textContentType="username" autoComplete="email" />
             {mode === 'join' ? <Field label="Invite code" value={code} onChangeText={(v) => setCode(v.toUpperCase())} autoCapitalize="characters" autoCorrect={false} placeholder="ABCD-1234" /> : null}
             <View>
               <Field

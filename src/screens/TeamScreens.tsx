@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, Text, View } from 'react-native';
+import { shareText } from '../share';
 import { timeAgo } from '../format';
 import { inviteEmail, sendInvite } from '../invite';
 import { useStore } from '../store';
@@ -118,7 +119,7 @@ export function AddMemberScreen({ nav }: { nav: Nav }) {
 export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) {
   const s = useStore();
   const u = s.data.users.find((x) => x.id === userId);
-  const [state, setState] = useState<'idle' | 'opened' | 'web'>('idle');
+  const [state, setState] = useState<'idle' | 'opened' | 'web' | 'failed'>('idle');
   const [copied, setCopied] = useState(false);
   const mail = u ? inviteEmail(s.data.settings.team.name, s.me?.name ?? 'Your property manager', u) : null;
   const send = async () => { if (u && mail) setState(await sendInvite(u.email, mail.subject, mail.body)); };
@@ -126,12 +127,12 @@ export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) 
   if (!u || !mail) return null;
   return (
     <Screen>
-      <Header title="Invite sent" onBack={nav.pop} />
+      <Header title="Invite ready" onBack={nav.pop} />
       <Body>
         <Card style={{ backgroundColor: colors.doneSoft, borderColor: colors.doneSoft, gap: 4 }}>
           <Text style={{ color: colors.done, fontWeight: '700' }}>{u.name} is on the team as {u.title}</Text>
           <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 19 }}>
-            {state === 'web' ? 'Your email app should open with this invite ready to send. If it didn’t, copy the email below and send it yourself.' : 'Your mail app opened with this invite ready to send.'} They show as Invited until they join.
+            {state === 'web' ? 'Your email app should open with this invite ready to send. If it didn’t, copy the email below and send it yourself.' : state === 'failed' ? 'No mail app is set up on this phone, so nothing was sent. Share the invite another way (text message, Teams) or read them the code.' : state === 'opened' ? 'Your mail app opened with this invite ready to send. Nothing is sent until you tap Send there.' : 'Opening your mail app…'} They show as Invited until they join.
           </Text>
         </Card>
         <Label>The email</Label>
@@ -141,6 +142,7 @@ export function InviteSentScreen({ userId, nav }: { userId: string; nav: Nav }) 
           <Text style={{ color: colors.navy, fontSize: 13, lineHeight: 19 }}>{mail.body}</Text>
         </Card>
         <Btn label="Open in mail app again" kind="secondary" onPress={send} />
+        {Platform.OS !== 'web' ? <Btn label="Share the invite another way" kind="secondary" onPress={() => shareText(`${mail.subject}\n\n${mail.body}`, 'Invite')} /> : null}
         {state === 'web' ? <Btn label={copied ? 'Copied' : 'Copy email text'} kind="secondary" onPress={async () => { try { await navigator.clipboard.writeText(`To: ${u.email}\nSubject: ${mail.subject}\n\n${mail.body}`); setCopied(true); } catch {} }} /> : null}
         <Btn label="Done" onPress={nav.pop} />
       </Body>

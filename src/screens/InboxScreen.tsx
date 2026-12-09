@@ -16,6 +16,7 @@ export function InboxScreen({ nav }: { nav: Nav }) {
     .sort((a, b) => b.last.at - a.last.at);
   const desk = useDesktop();
   const [sel, setSel] = useState<string | null>(null);
+  const paneRef = React.useRef<any>(null);
   const selected = s.data.turns.find((t) => t.id === (sel ?? threads[0]?.t.id));
   // Computer: the open conversation counts as read, like opening the Thread tab on a phone.
   useEffect(() => { if (desk && selected) { s.markRead(selected.id); s.recordView(selected.id); } }, [desk, selected?.id, selected?.messages.length]);
@@ -44,7 +45,7 @@ export function InboxScreen({ nav }: { nav: Nav }) {
   if (desk) {
     return (
       <Screen>
-        <Header title="Inbox" subtitle="One thread per unit, shared by every team" />
+        <Header title="Inbox" subtitle="One thread per unit, shared by the whole team" />
         <View style={{ flex: 1, flexDirection: 'row' }}>
           <ScrollView style={{ width: 380, flexGrow: 0, borderRightWidth: 1, borderRightColor: colors.border }} contentContainerStyle={{ padding: 16 }}>
             {threads.length === 0 ? <Empty title="No conversations yet" /> : list}
@@ -59,8 +60,8 @@ export function InboxScreen({ nav }: { nav: Nav }) {
                   </View>
                   <View style={{ width: 160 }}><Btn label="Open unit" kind="secondary" small onPress={() => nav.push({ name: 'turn', id: selected.id })} /></View>
                 </View>
-                <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 40, gap: 14, maxWidth: 860, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
-                  <ThreadTab key={selected.id} turn={selected} />
+                <ScrollView ref={paneRef} contentContainerStyle={{ padding: 24, paddingBottom: 40, gap: 14, maxWidth: 860, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
+                  <ThreadTab key={selected.id} turn={selected} scrollRef={paneRef} />
                 </ScrollView>
               </>
             ) : <Empty title="Pick a conversation" />}
@@ -72,10 +73,9 @@ export function InboxScreen({ nav }: { nav: Nav }) {
 
   return (
     <Screen>
-      <Header title="Inbox" subtitle="One thread per unit, shared by every team" />
+      <Header title="Inbox" subtitle="One thread per unit, shared by the whole team" />
       <Body>
-        {threads.length === 0 ? <Empty title="No conversations yet" /> : null}
-        {list}
+        {threads.length === 0 ? <Empty title="No conversations yet" /> : list}
       </Body>
     </Screen>
   );

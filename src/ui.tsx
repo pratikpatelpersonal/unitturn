@@ -4,6 +4,7 @@ import {
   TextInputProps, useWindowDimensions, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { touch } from './activity';
 import { initials } from './format';
 import { colors, radius } from './theme';
 import { Role, ROLE_LABEL } from './types';
@@ -50,7 +51,7 @@ export function Header({ title, subtitle, onBack, right }: { title: string; subt
   return (
     <View style={[s.header, { paddingTop: insets.top + 10 }, desk && { paddingHorizontal: 32, paddingTop: 22, paddingBottom: 18, gap: 14 }]}>
       {onBack ? (
-        <Pressable onPress={onBack} hitSlop={12} style={desk ? { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 14, marginRight: 4, borderRightWidth: 1, borderRightColor: colors.border } : s.back}>
+        <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back" style={desk ? { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 14, marginRight: 4, borderRightWidth: 1, borderRightColor: colors.border } : s.back}>
           <Text style={{ color: colors.teal, fontSize: 26, marginTop: -3 }}>‹</Text>
           {desk ? <Text style={{ color: colors.teal, fontSize: 14, fontWeight: '600' }}>Back</Text> : null}
         </Pressable>
@@ -79,17 +80,18 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
  * Scrolling page body. On a computer, pages are centered at a readable width (forms, settings);
  * dashboards and tables pass `full` to use the whole window.
  */
-export function Body({ children, pad = true, full }: { children: ReactNode; pad?: boolean; full?: boolean }) {
+export function Body({ children, pad = true, full, scrollRef }: { children: ReactNode; pad?: boolean; full?: boolean; scrollRef?: React.RefObject<any> }) {
   const desk = useDesktop();
   if (desk) {
     return (
-      <ScrollView contentContainerStyle={{ padding: pad ? 32 : 0, paddingBottom: 56, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: pad ? 32 : 0, paddingBottom: 56, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
         <View style={{ width: '100%', maxWidth: full ? 1320 : 760, gap: 16 }}>{children}</View>
       </ScrollView>
     );
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: pad ? 16 : 0, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled">
+    // iOS: the keyboard pushes the content up so inputs near the bottom (thread composer, comments) stay visible.
+    <ScrollView ref={scrollRef} contentContainerStyle={{ padding: pad ? 16 : 0, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
       {children}
     </ScrollView>
   );
@@ -128,6 +130,9 @@ export function Btn({
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         {
           backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.sm,
@@ -229,7 +234,7 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
             <View style={{ flex: 1, backgroundColor: 'rgba(15,36,56,0.45)' }} />
           </Pressable>
-          <View style={{ width: '100%', maxWidth: 620, maxHeight: '88%', backgroundColor: colors.white, borderRadius: 16, padding: 26, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 30 }}>
+          <View onTouchStart={touch} style={{ width: '100%', maxWidth: 620, maxHeight: '88%', backgroundColor: colors.white, borderRadius: 16, padding: 26, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 30 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
               <Text style={{ flex: 1, color: colors.navy, fontSize: 22, fontWeight: '300' }} numberOfLines={2}>{title}</Text>
               <Pressable onPress={onClose} hitSlop={12}><Text style={{ color: colors.muted, fontSize: 22 }}>✕</Text></Pressable>
@@ -246,12 +251,12 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
           <View style={{ flex: 1, backgroundColor: 'rgba(15,36,56,0.45)' }} />
         </Pressable>
-        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+        <View onTouchStart={touch} style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
             <Text style={{ flex: 1, color: colors.navy, fontSize: 18, fontWeight: '300' }} numberOfLines={2}>{title}</Text>
-            <Pressable onPress={onClose} hitSlop={12}><Text style={{ color: colors.muted, fontSize: 22 }}>✕</Text></Pressable>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close"><Text style={{ color: colors.muted, fontSize: 22 }}>✕</Text></Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 8 }}>{children}</ScrollView>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 8 }} automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>{children}</ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>

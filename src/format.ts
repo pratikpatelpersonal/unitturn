@@ -42,7 +42,9 @@ export function fmtDuration(ms?: number): string {
 }
 
 export function todayISO(offset = 0): string {
-  const d = new Date(Date.now() + offset * 86400000);
+  // Calendar arithmetic (not +86400000 ms): correct across daylight-saving changes.
+  const n = new Date();
+  const d = new Date(n.getFullYear(), n.getMonth(), n.getDate() + offset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 

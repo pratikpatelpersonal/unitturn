@@ -115,7 +115,7 @@ function TurnRow({ turn, onPress, unread, first }: { turn: Turn; onPress: () => 
           {unread > 0 ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.open }} /> : null}
         </View>,
         <View style={{ alignItems: 'flex-start' }}><Pill label={TYPE_LABEL[turn.type]} tone={turn.type === 'move_out' ? 'neutral' : 'teal'} /></View>,
-        T(residentName(turn.person, st.data.settings, st.me?.role === 'manager'), { color: colors.muted }),
+        T(residentName(turn.person, st.data.settings, st.role === 'manager'), { color: colors.muted }),
         T(turn.plan, { color: colors.muted }),
         <View style={{ alignItems: 'flex-start' }}><Pill label={statusLabel(turn)} tone={done ? 'done' : 'navy'} /></View>,
         <View style={{ gap: 5, paddingRight: 8 }}>

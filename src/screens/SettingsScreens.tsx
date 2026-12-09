@@ -95,6 +95,7 @@ export function ReportSettingsScreen({ nav }: { nav: Nav }) {
   const set = (patch: Partial<typeof cfg>) => s.updateSettings((x) => ({ ...x, report: { ...x.report, ...patch } }));
   const toggleRole = (r: Role) => set({ recipientRoles: cfg.recipientRoles.includes(r) ? cfg.recipientRoles.filter((x) => x !== r) : [...cfg.recipientRoles, r] });
   const [draft, setDraft] = useState('');
+  const [bad, setBad] = useState(false);
   return (
     <Screen>
       <Header title="Completion reports" onBack={nav.pop} />
@@ -115,16 +116,15 @@ export function ReportSettingsScreen({ nav }: { nav: Nav }) {
           ))}
         </Card>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-          <View style={{ flex: 1 }}><Field label="Add email" value={draft} onChangeText={setDraft} autoCapitalize="none" keyboardType="email-address" placeholder="team@company.com" /></View>
-          <Btn label="Add" kind="secondary" small onPress={() => { if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.trim())) { set({ extraEmails: [...new Set([...cfg.extraEmails, draft.trim().toLowerCase()])] }); setDraft(''); } }} />
+          <View style={{ flex: 1 }}><Field label="Add email" value={draft} onChangeText={(v) => { setDraft(v); setBad(false); }} autoCapitalize="none" keyboardType="email-address" placeholder="team@company.com" error={bad ? 'Enter a valid email address.' : null} /></View>
+          <Btn label="Add" kind="secondary" small onPress={() => { if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.trim())) { set({ extraEmails: [...new Set([...cfg.extraEmails, draft.trim().toLowerCase()])] }); setDraft(''); setBad(false); } else setBad(true); }} />
         </View>
         <Card style={{ gap: 2 }}>
-          <Toggle label="Remind the team when a turn completes" sub="Shows a “send report” card on the unit and Today screen" value={cfg.prompt} onChange={(v) => set({ prompt: v })} />
           <Toggle label="Include proof photos by default" value={cfg.includePhotos} onChange={(v) => set({ includePhotos: v })} />
           <Toggle label="Include resident name by default" sub="Recommended off. Resident data stays in your property system." value={cfg.includeResident} onChange={(v) => set({ includeResident: v })} />
         </Card>
         <Card style={{ backgroundColor: colors.tealSoft, borderColor: colors.tealSoft }}>
-          <Text style={{ color: colors.navy, fontSize: 12, lineHeight: 18 }}>Today the PDF opens in the sender’s mail app with the report attached. Planned: the server sends it automatically from a shared mailbox the moment a turn completes.</Text>
+          <Text style={{ color: colors.navy, fontSize: 12, lineHeight: 18 }}>When a unit is complete, anyone except the maintenance crew can open the report, check the recipients and send it from their own email.</Text>
         </Card>
       </Body>
     </Screen>
@@ -199,7 +199,7 @@ export function IntegrationsScreen({ nav }: { nav: Nav }) {
           ) : (
             <>
               <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>Saved for later: connection isn’t live yet. Your IT admin would approve one app permission limited to a single SharePoint site (Microsoft Graph, “Sites.Selected”).</Text>
-              <Field label="SharePoint site" value={st.site} onChangeText={(v) => setStorage({ site: v })} autoCapitalize="none" placeholder="https://company.sharepoint.com/sites/Modera" />
+              <Field label="SharePoint site" value={st.site} onChangeText={(v) => setStorage({ site: v })} autoCapitalize="none" placeholder="https://company.sharepoint.com/sites/YourProperty" />
               <Field label="Document library" value={st.library} onChangeText={(v) => setStorage({ library: v })} />
               <View style={{ backgroundColor: colors.tealSoft, borderRadius: 10, padding: 12, gap: 4 }}>
                 <Text style={{ color: colors.teal, fontWeight: '700', fontSize: 11, letterSpacing: 1.5 }}>FOLDER LAYOUT</Text>

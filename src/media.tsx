@@ -1,7 +1,10 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { REMOTE_PREFIX, viewUrl } from './backend';
+import { REMOTE_PREFIX, remoteEnabled, viewUrl } from './backend';
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { touch } from './activity';
 import { Alert, Image, Modal, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { fmtDuration, fmtTime } from './format';
 import { useStore } from './store';
@@ -20,7 +23,7 @@ async function fromCamera(): Promise<DraftMedia[]> {
       Alert.alert('Camera access needed', 'Allow camera access in Settings to capture proof, or choose from your library.');
       return [];
     }
-    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images', 'videos'], quality: 0.6, videoMaxDuration: 60 });
+    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images', 'videos'], quality: 0.6, videoMaxDuration: 45, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium });
     return r.canceled ? [] : r.assets.map(toDraft);
   } catch {
     return fromLibrary();
@@ -64,7 +67,8 @@ export function AddProof({ onAdd, sample = 'Sample photo', sampleKind = 'photo' 
           {btn('Library', async () => { const m = await fromLibrary(); if (m.length) onAdd(m); })}
         </>
       )}
-      {btn(sample, () => onAdd([{ kind: sampleKind, label: sample, durationMs: sampleKind === 'video' ? 12000 : undefined }]), true)}
+      {/* Placeholder proof exists for the local demo only; real teams always attach a real photo or video. */}
+      {!remoteEnabled ? btn(sample, () => onAdd([{ kind: sampleKind, label: sample, durationMs: sampleKind === 'video' ? 12000 : undefined }]), true) : null}
     </View>
   );
 }
@@ -148,11 +152,13 @@ export function ViewerProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{ items: Media[]; i: number } | null>(null);
   const m = state ? state.items[state.i] : null;
   const url = useUri(m?.uri);
+  const insets = useSafeAreaInsets();
   return (
     <ViewerCtx.Provider value={{ open: (items, i) => setState({ items, i }) }}>
       {children}
       <Modal visible={!!m} animationType="fade" onRequestClose={() => setState(null)}>
-        <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}>
+        {m ? <StatusBar style="light" /> : null}
+        <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }} onTouchStart={touch}>
           {m ? (
             <>
               {m.kind === 'video' && url ? (
@@ -173,13 +179,13 @@ export function ViewerProvider({ children }: { children: React.ReactNode }) {
                 </Text>
                 {state && state.items.length > 1 ? (
                   <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
-                    <Pressable onPress={() => setState({ ...state, i: (state.i - 1 + state.items.length) % state.items.length })}><Text style={{ color: '#fff', fontSize: 13 }}>‹ Prev</Text></Pressable>
+                    <Pressable hitSlop={12} onPress={() => setState({ ...state, i: (state.i - 1 + state.items.length) % state.items.length })}><Text style={{ color: '#fff', fontSize: 13 }}>‹ Prev</Text></Pressable>
                     <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13 }}>{state.i + 1} / {state.items.length}</Text>
-                    <Pressable onPress={() => setState({ ...state, i: (state.i + 1) % state.items.length })}><Text style={{ color: '#fff', fontSize: 13 }}>Next ›</Text></Pressable>
+                    <Pressable hitSlop={12} onPress={() => setState({ ...state, i: (state.i + 1) % state.items.length })}><Text style={{ color: '#fff', fontSize: 13 }}>Next ›</Text></Pressable>
                   </View>
                 ) : null}
               </View>
-              <Pressable onPress={() => setState(null)} style={{ position: 'absolute', top: 54, right: 20, width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable onPress={() => setState(null)} hitSlop={10} accessibilityLabel="Close" style={{ position: 'absolute', top: Math.max(insets.top, 12) + 12, right: 20, width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: '#fff', fontSize: 16 }}>✕</Text>
               </Pressable>
             </>

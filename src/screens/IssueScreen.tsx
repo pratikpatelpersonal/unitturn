@@ -36,6 +36,7 @@ export function IssueScreen({ turnId, issueId, nav }: { turnId: string; issueId:
       <Header title={issue.title} subtitle={`Unit ${turn.unit} · ${issue.room}`} onBack={nav.pop} />
       <Body>
         <Card style={{ gap: 12 }}>
+          <Text style={{ color: colors.navy, fontSize: 17, lineHeight: 23 }}>{issue.title}</Text>
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <IssuePill status={issue.status} />
             <Pill label={issue.priority === 'urgent' ? 'Urgent' : issue.priority === 'low' ? 'Low priority' : 'Normal'} tone={issue.priority === 'urgent' ? 'open' : 'neutral'} />
@@ -147,7 +148,7 @@ export function NewIssueScreen({ turnId, nav }: { turnId: string; nav: Nav }) {
         </View>
         {error ? <Text style={{ color: colors.open }}>{error}</Text> : null}
         <Btn label="Submit issue" onPress={submit} />
-        <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Maintenance is notified in the unit thread.</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>It’s posted to the unit thread, tagged for the maintenance crew.</Text>
       </Body>
     </Screen>
   );

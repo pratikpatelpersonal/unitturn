@@ -1,3 +1,4 @@
+import { remoteEnabled } from './backend';
 import { DEFAULT_SETTINGS } from './settings';
 import { Issue, Item, Proof, ProofRule, Role, Settings, Turn, TurnType } from './types';
 
@@ -128,7 +129,8 @@ export function buildItems(type: TurnType, turnId: string): Item[] {
 }
 
 export function stageDef(turn: Turn, key: string): StageDef {
-  return STAGES[turn.type].find((s) => s.key === key)!;
+  // Fallback keeps older units rendering if a stage is ever renamed or removed.
+  return STAGES[turn.type].find((s) => s.key === key) ?? { key, label: key, owner: 'manager', blurb: '' };
 }
 
 export function stageItems(turn: Turn, key: string): Item[] {
@@ -196,8 +198,9 @@ export function defaultRule(type: TurnType, idx: number): ProofRule {
 
 /** True when the attached media satisfies the rule's photo/video type. */
 export function proofMet(item: Item, rule: ProofRule): boolean {
-  const photos = item.media.filter((m) => m.kind === 'photo').length;
-  const videos = item.media.filter((m) => m.kind === 'video').length;
+  const real = item.media.filter((m) => !remoteEnabled || !!m.uri); // demo placeholders only count in the local demo
+  const photos = real.filter((m) => m.kind === 'photo').length;
+  const videos = real.filter((m) => m.kind === 'video').length;
   switch (rule.proof) {
     case 'photo': return photos > 0;
     case 'video': return videos > 0;
