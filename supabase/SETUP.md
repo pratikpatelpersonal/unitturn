@@ -18,3 +18,13 @@
 Verified locally against Postgres 16 with Supabase stand-ins: migration + demo data load, and the
 security rules hold (team isolation, crew can't start turns or self-promote, audit is append-only,
 unapproved sign-ups see nothing, storage limited to the team's folder).
+
+## Self-serve password reset (email code)
+"Forgot password?" on the sign-in screen emails a 6-digit code, then the person sets a new password.
+1. Authentication → Emails → SMTP settings: turn on custom SMTP (e.g. Resend, Postmark, SendGrid, or a Gmail
+   app password). Supabase's built-in mailer only delivers to the project's own team members and is limited
+   to a few emails an hour, so staff would not get their codes without this.
+2. Authentication → Emails → "Reset password" template: paste supabase/templates/recovery.html
+   (subject "Your Turnip Crew reset code"). The template must include {{ .Token }}.
+3. Authentication → Rate limits: keep the default email limit or raise it to suit the team size.
+Managers can still set a password for anyone on their team (team-admin `set_password`) as a fallback.

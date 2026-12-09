@@ -20,7 +20,7 @@ Type-check: npx tsc --noEmit
 - src/ui.tsx: shared components (Dropdown, DatePickerSheet, Sheet, Segmented...)
 - src/Tour.tsx: guided walkthrough for the demo account
 - src/Intro.tsx: opening animation (chaos → one checklist → wordmark), skippable, plays on every launch
-- Login page has no demo shortcut. Tabs: Sign in / Join with invite / Start a team. Teams are invite-only: the Property Manager invites a person (name, email, role, designation) and shares the one-time code; the person joins with email + code + a password. "Start a team" makes the person its Property Manager. Managers can also set passwords (no email resets).
+- Login page has no demo shortcut. Tabs: Sign in / Join with invite / Start a team. Teams are invite-only: the Property Manager invites a person (name, email, role, designation) and shares the one-time code; the person joins with email + code + a password. "Start a team" makes the person its Property Manager. Anyone can reset their own password: "Forgot password?" emails a 6-digit code (Supabase recovery OTP; needs custom SMTP + the template in supabase/templates/recovery.html, see supabase/SETUP.md). Managers can still set passwords as a fallback.
 - From the 12-8-26 update (merged 2026-12-09): tasks in any order (gate stages can wait on verified issues), PM-set proof rules per task and sign-off rules (Settings), completion PDF reports with email/share, chat ticks/likes/replies/comments, auto-lock and 12-hour session, name masking. Settings live in `teams.settings`; reports in the turn doc.
 
 ## Decisions

@@ -30,6 +30,10 @@ interface Store {
   setUserActive: (id: string, active: boolean) => void;
   setUserPassword: (id: string, password: string) => Promise<Result>;
   changePassword: (current: string, next: string) => Promise<Result>;
+  /** Forgot password, step 1: send a one-time code to the email (local demo: returns the code to show). */
+  requestPasswordReset: (email: string) => Promise<{ error?: string; demoCode?: string }>;
+  /** Forgot password, step 2: code + new password; signs the person in. */
+  resetPassword: (email: string, code: string, password: string) => Promise<Result>;
   setViewAs: (r: Role | null) => void;
   resetDemo: () => Promise<void>;
   createTurn: (t: { type: TurnType; unit: string; plan: string; person: string; date: string }) => { error?: string; id?: string };
@@ -119,6 +123,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const saveQueue = useRef(new Map<string, Promise<void>>());
   const [recovery, setRecovery] = useState(false);
+  const resetCodes = useRef<Record<string, { code: string; until: number; tries: number }>>({});
   const [lockNotice, setLockNotice] = useState<string | null>(null);
   setActiveSettings(data.settings);
   const fail = (e: unknown) => setSyncError(e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : 'Could not save. Check your connection.');
@@ -296,6 +301,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       api.updateProfile(id, approve ? { approved: true, active: true } : { approved: false }).then(({ error }) => error && fail(error));
     },
 
+    async requestPasswordReset(email) {
+      if (!validEmail(email)) return { error: 'Enter a valid email address.' };
+      if (remoteEnabled) {
+        const e = await api.sendResetCode(email);
+        return e ? { error: e } : {};
+      }
+      const key = email.trim().toLowerCase();
+      const user = dataRef.current.users.find((u) => u.email.toLowerCase() === key && u.hash && u.active);
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      if (user) resetCodes.current[key] = { code, until: Date.now() + 15 * 60000, tries: 0 };
+      return { demoCode: user ? code : undefined };
+    },
+
+    async resetPassword(email, code, password) {
+      const pwErr = validatePassword(password);
+      if (pwErr) return pwErr;
+      if (!code.trim()) return 'Enter the code from your email.';
+      if (remoteEnabled) {
+        const e = await api.resetWithCode(email, code, password);
+        if (e) return e;
+        setRecovery(false);
+        try {
+          const r = await loadRemote();
+          if (!r) { setLockNotice(null); saveSession('remote'); }
+          return r;
+        } catch (err) { await api.signOut(); return err instanceof Error ? err.message : 'Could not load your team.'; }
+      }
+      const key = email.trim().toLowerCase();
+      const rec = resetCodes.current[key];
+      if (!rec || rec.until < Date.now() || rec.tries >= 5) return 'That code is wrong or has expired. Request a new one.';
+      if (rec.code !== code.trim()) { rec.tries += 1; return 'That code is wrong or has expired. Request a new one.'; }
+      delete resetCodes.current[key];
+      const salt = newSalt();
+      const hash = await hashPassword(password, salt);
+      setData((d) => ({ ...d, users: d.users.map((u) => (u.email.toLowerCase() === key ? { ...u, salt, hash } : u)) }));
+      const user = dataRef.current.users.find((u) => u.email.toLowerCase() === key);
+      if (user) { setMeId(user.id); setLockNotice(null); saveSession(user.id); }
+      return null;
+    },
+
     async login(email, password) {
       if (remoteEnabled) {
         if (!validEmail(email)) return 'Enter a valid email address.';
@@ -321,7 +366,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return 'Incorrect email or password.';
       };
       if (!user) return fail();
-      if (!user.hash || !user.salt) return 'This account has no password yet. Ask your property manager to set one.';
+      if (!user.hash || !user.salt) return 'This account has no password yet. Join with your invite code first.';
       if (!user.active) return 'This account has been deactivated. Contact your property manager.';
       const h = await hashPassword(password, user.salt);
       if (h !== user.hash) return fail();

@@ -115,6 +115,22 @@ export async function changePassword(email: string, current: string, next: strin
   return error ? error.message : null;
 }
 
+/** Forgot password: email the person a one-time code (the recovery email template shows {{ .Token }}). */
+export async function sendResetCode(email: string): Promise<string | null> {
+  const { error } = await sb!.auth.resetPasswordForEmail(email.trim().toLowerCase());
+  if (!error) return null;
+  if (/rate|seconds|too many/i.test(error.message)) return 'Too many requests. Wait a minute and try again.';
+  return error.message;
+}
+
+/** Forgot password: check the emailed code, then set the new password (this also signs the person in). */
+export async function resetWithCode(email: string, code: string, next: string): Promise<string | null> {
+  const { error } = await sb!.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'recovery' });
+  if (error) return 'That code is wrong or has expired. Request a new one.';
+  const { error: e2 } = await sb!.auth.updateUser({ password: next });
+  return e2 ? e2.message : null;
+}
+
 export async function setNewPassword(next: string): Promise<string | null> {
   const { error } = await sb!.auth.updateUser({ password: next });
   return error ? error.message : null;
